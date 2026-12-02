@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "name": "ChatScan",
+    "slug": "chatscan",
+    "version": "0.1.0",
+    "scheme": "chatscan",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "app.chatscan.ios",
+      "infoPlist": {
+        "UIFileSharingEnabled": true,
+        "LSSupportsOpeningDocumentsInPlace": true,
+        "RCTAsyncStorageExcludeFromBackup": false
+      }
+    },
+    "plugins": [
+      "expo-sharing",
+      "expo-asset",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "ChatScan imports existing photos of document pages (the simulator capture path)."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "ChatScan uses the camera to photograph document pages (pages are enhanced automatically)."
+        }
+      ],
+      "expo-font"
+    ]
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "syncFormatVersion": 1,
+  "generatedBy": "chatscan-fixture",
+  "projects": [
+    {
+      "name": "course-papers",
+      "documents": [
+        "paper-001",
+        "paper-002"
+      ]
+    },
+    {
+      "name": "lecture-notes",
+      "documents": [
+        "notes-wk1"
+      ]
+    }
+  ]
+}

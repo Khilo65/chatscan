@@ -1,0 +1,16 @@
+<!--
+  ChatScan icon — SOURCE. Do not edit the PNGs by hand: run brand/render.sh.
+  docs/design/brand.md explains the design and lists every file this produces.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <rect width="1024" height="1024" fill="#0B0B0C"/>
+  <g>
+  <g fill="none" stroke="#FFFFFF" stroke-width="72" stroke-linecap="round">
+    <path d="M232 408 V308 A76 76 0 0 1 308 232 H408"/>
+    <path d="M616 232 H716 A76 76 0 0 1 792 308 V408"/>
+    <path d="M792 616 V716 A76 76 0 0 1 716 792 H616"/>
+    <path d="M408 792 H308 A76 76 0 0 1 232 716 V616"/>
+  </g>
+  <path d="M406 342 H578 L640 404 V660 A22 22 0 0 1 618 682 H406 A22 22 0 0 1 384 660 V364 A22 22 0 0 1 406 342 Z" fill="#FFFFFF"/>
+  </g>
+</svg>

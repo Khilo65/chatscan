@@ -1,0 +1,17 @@
+{
+  "_comment": "SYNTHETIC fixture — MUST FAIL CaptureManifest.parse: uppercase blobHash (violates lowercase sha256 hex), empty examId, non-positive page width.",
+  "examId": "",
+  "captureSessionId": "capture-session-synthetic-002",
+  "pages": [
+    {
+      "index": 0,
+      "blobHash": "A47E2B63E137DF6353BD3694546190FB2F7799FD387A1BC4596CD6D67E01F8E8",
+      "mime": "image/jpeg",
+      "width": 0,
+      "height": 2000,
+      "quality": {
+        "gate": "pass"
+      }
+    }
+  ]
+}

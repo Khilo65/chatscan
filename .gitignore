@@ -1,0 +1,23 @@
+# Real documents never enter the repository. Everything under a folder called
+# fixtures/ is synthetic and must stay so.
+.env
+.env.*
+*.local
+
+# Node / tooling
+node_modules/
+dist/
+build/
+.turbo/
+coverage/
+*.tsbuildinfo
+
+# Keys
+*.pem
+*.key
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json

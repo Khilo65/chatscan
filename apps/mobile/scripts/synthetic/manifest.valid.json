@@ -1,0 +1,30 @@
+{
+  "_comment": "SYNTHETIC fixture — a valid manifest shape. Hashes are sha256 of the committed synthetic placeholder images (apps/mobile/assets/synthetic/*.png); nothing from a real document.",
+  "examId": "exam-synthetic-001",
+  "captureSessionId": "capture-session-synthetic-001",
+  "pages": [
+    {
+      "index": 0,
+      "blobHash": "a47e2b63e137df6353bd3694546190fb2f7799fd387a1bc4596cd6d67e01f8e8",
+      "mime": "image/jpeg",
+      "width": 1600,
+      "height": 2000,
+      "quality": {
+        "gate": "pass"
+      }
+    },
+    {
+      "index": 1,
+      "blobHash": "a60e319c84d45a298ec27bb525eb6c59c0113d0a8cdd488c469d68dcc1ece2c2",
+      "mime": "image/jpeg",
+      "width": 1600,
+      "height": 2000,
+      "quality": {
+        "blur": false,
+        "glare": false,
+        "lowText": false,
+        "gate": "pass"
+      }
+    }
+  ]
+}

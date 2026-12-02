@@ -1,0 +1,47 @@
+{
+  "name": "@chatscan/mcp",
+  "version": "0.1.0",
+  "description": "The ChatScan plugin: an MCP server that lets Claude Code, Claude Desktop, Codex or the ChatGPT desktop app read the documents you scanned with the ChatScan iOS app — locally, from a folder on your Mac.",
+  "license": "MIT",
+  "author": "ChatScan",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Khilo65/chatscan.git",
+    "directory": "packages/mcp"
+  },
+  "bugs": {
+    "url": "https://github.com/Khilo65/chatscan/issues"
+  },
+  "homepage": "https://github.com/Khilo65/chatscan/tree/main/packages/mcp#readme",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "chatscan",
+    "documents",
+    "document-scanning",
+    "local-first",
+    "privacy",
+    "claude",
+    "claude-code",
+    "codex",
+    "chatgpt"
+  ],
+  "scripts": {
+    "build": "node scripts/bundle.mjs",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@chatscan/schema": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@types/node": "^26.6.6",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8",
+    "zod": "^3.24.1"
+  }
+}

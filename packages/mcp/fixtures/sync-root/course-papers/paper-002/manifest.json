@@ -1,0 +1,26 @@
+{
+  "examId": "exam-002",
+  "captureSessionId": "capture-002",
+  "pages": [
+    {
+      "index": 0,
+      "blobHash": "ebdb77971dc812c45e7263d78e13c3eba51a5132f8dadd8219382d0b1e9c8223",
+      "mime": "image/jpeg",
+      "width": 24,
+      "height": 24,
+      "quality": {
+        "gate": "pass"
+      }
+    },
+    {
+      "index": 1,
+      "blobHash": "1ddbabce7908843ec57efe3e35b2401c480600f6daa2884c796dcb98646b760f",
+      "mime": "image/jpeg",
+      "width": 24,
+      "height": 24,
+      "quality": {
+        "gate": "pass"
+      }
+    }
+  ]
+}

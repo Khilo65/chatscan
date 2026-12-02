@@ -1,0 +1,50 @@
+{
+  "name": "chatscan",
+  "displayName": "ChatScan",
+  "version": "0.1.0",
+  "description": "Lets your agent read the documents you scan with the ChatScan iOS app: browse projects and documents, open one page at a time — from a folder on your Mac. The app uploads nothing.",
+  "author": {
+    "name": "ChatScan",
+    "url": "https://github.com/Khilo65/chatscan"
+  },
+  "homepage": "https://github.com/Khilo65/chatscan/tree/main/packages/mcp",
+  "repository": "https://github.com/Khilo65/chatscan",
+  "license": "MIT",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "chatscan",
+    "documents",
+    "document-scanning",
+    "local-first",
+    "privacy",
+    "claude-code",
+    "codex"
+  ],
+  "documentationUrl": "https://github.com/Khilo65/chatscan/tree/main/docs/agent-mode.md",
+  "supportUrl": "https://github.com/Khilo65/chatscan/issues",
+  "icon": "./.claude-plugin/icon.png",
+  "defaultEnabled": true,
+  "userConfig": {
+    "sync_root": {
+      "type": "directory",
+      "title": "ChatScan folder",
+      "description": "The ChatScan folder on this Mac: the one the iPhone app keeps under Files → On My iPhone → ChatScan, brought over with iCloud Drive or a cable. The plugin reads your finished documents from it.",
+      "required": true
+    }
+  },
+  "mcpServers": {
+    "chatscan": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/packages/mcp/bundle/chatscan-mcp.mjs",
+        "--root",
+        "${user_config.sync_root}"
+      ]
+    }
+  },
+  "metadata": {
+    "manifestSchema": "https://code.claude.com/docs/en/plugins/manifest-reference"
+  }
+}
