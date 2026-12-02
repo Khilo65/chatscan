@@ -3,7 +3,10 @@
   "version": "0.1.0",
   "description": "The ChatScan plugin: an MCP server that lets Claude Code, Claude Desktop, Codex or the ChatGPT desktop app read the documents you scanned with the ChatScan iOS app — locally, from a folder on your Mac.",
   "license": "MIT",
-  "author": "ChatScan",
+  "author": {
+    "name": "Cruxible Corp.",
+    "email": "support@curxible.co"
+  },
   "type": "module",
   "engines": {
     "node": ">=22"

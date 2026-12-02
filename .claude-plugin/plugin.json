@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "Lets your agent read the documents you scan with the ChatScan iOS app: browse projects and documents, open one page at a time — from a folder on your Mac. The app uploads nothing.",
   "author": {
-    "name": "ChatScan",
+    "name": "Cruxible Corp.",
     "url": "https://github.com/Khilo65/chatscan"
   },
   "homepage": "https://github.com/Khilo65/chatscan/tree/main/packages/mcp",

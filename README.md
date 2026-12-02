@@ -62,3 +62,10 @@ not been published to the App Store.
   `apps/mobile/scripts/synthetic/` is synthetic and must stay so.
 - Never commit secrets (`.env*` is git-ignored).
 - The plugin reads the folder and never writes to it; the folder is the app's.
+
+## Licence
+
+MIT — see [LICENSE](./LICENSE). Use it for anything, including commercial
+products; just keep the notice. © 2026 Cruxible Corp.
+
+Questions or problems: [open an issue](https://github.com/Khilo65/chatscan/issues).

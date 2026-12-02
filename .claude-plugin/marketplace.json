@@ -2,7 +2,7 @@
   "name": "chatscan",
   "description": "ChatScan plugins: connect your agent to the documents you scan with your phone.",
   "owner": {
-    "name": "ChatScan",
+    "name": "Cruxible Corp.",
     "url": "https://github.com/Khilo65/chatscan"
   },
   "plugins": [
@@ -12,7 +12,7 @@
       "version": "0.1.0",
       "description": "Lets your agent read the documents you scan with the ChatScan iOS app: browse projects and documents, open one page at a time — from a folder on your Mac. The app uploads nothing.",
       "author": {
-        "name": "ChatScan",
+        "name": "Cruxible Corp.",
         "url": "https://github.com/Khilo65/chatscan"
       },
       "keywords": [
