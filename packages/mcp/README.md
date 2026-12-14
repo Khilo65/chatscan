@@ -12,27 +12,27 @@ Desktop, Codex or the ChatGPT desktop app — read the documents you scanned.
 What to do with them is up to you: ask your AI to summarize, transcribe,
 check against criteria you give it, or anything else.
 
-It reads one folder on your Mac and nothing else. No account, no API key, no
-upload by the app.
+The plugin reads one folder on your Mac. ChatScan uses your iCloud Drive when
+you enable Sync to Mac.
 
 The server is one file in this repository, started with Node.js. Nothing is
 downloaded from a package registry.
 
 ## Install
 
-You need **Node.js 22 or newer**, a copy of this repository on your Mac, and
-the ChatScan folder. On the phone that folder is **Files → On My iPhone →
-ChatScan**; copy it over with iCloud Drive or a cable. The examples below
-assume it ended up at `/Users/me/ChatScan`, and the repository at
-`~/chatscan-mcp`:
+You need **Node.js 22 or newer** and a copy of this repository on your Mac.
+For automatic syncing, turn on **Sync to Mac** in ChatScan on your iPhone and
+use the same Apple Account with iCloud Drive enabled on both devices.
 
 ```sh
 git clone https://github.com/Khilo65/chatscan.git ~/chatscan-mcp
 ```
 
-The server is `packages/mcp/bundle/chatscan-mcp.mjs` in that copy, and it
-takes the folder as one argument, `--root <dir>` (or the `CHATSCAN_ROOT`
-environment variable).
+The server is `packages/mcp/bundle/chatscan-mcp.mjs`. With no arguments it looks
+for ChatScan’s iCloud folder on the Mac, then for a populated
+`~/Documents/ChatScan` folder. Once it opens a library, that session uses the
+same library throughout. Use `--root <dir>` or the `CHATSCAN_ROOT` environment
+variable to select a manually copied library.
 
 ### Claude Code
 
@@ -68,7 +68,7 @@ or in `~/.claude.json` or a project's `.mcp.json`:
 ```toml
 [mcp_servers.chatscan]
 command = "node"
-args = ["/Users/me/chatscan-mcp/packages/mcp/bundle/chatscan-mcp.mjs", "--root", "/Users/me/ChatScan"]
+args = ["/Users/me/chatscan-mcp/packages/mcp/bundle/chatscan-mcp.mjs"]
 ```
 
 ### ChatGPT desktop
@@ -84,8 +84,8 @@ Four tools, nothing else — all read-only:
 | Tool | What it does |
 |---|---|
 | `list_projects` | The projects in the folder. |
-| `list_documents` | A project's documents, with their type, page count and cover pages. |
-| `get_document_manifest` | One document's page list. |
+| `list_documents` | A project's documents, with page counts, cover pages, and completion times when available. |
+| `get_document_manifest` | One document's page list and Mac folder path. |
 | `get_page_image` | Exactly one page image per call. |
 
 And one thing it is **given** rather than left to assume: any `brief.md` you
@@ -95,13 +95,13 @@ Then talk to your agent as usual — for example: *list the documents in my Essa
 project, read each one, and summarize them* — or with your own criteria: *check
 each lab report against the brief beside it.*
 
-The plugin never writes. If you want a summary or notes kept, tell your agent
-where to save them.
+The plugin reads the scan. For a transcript, ask Codex to save one
+`transcript.md` in the document folder returned by the plugin.
 
 ## Privacy
 
-- **Local only.** No cloud, no auth, no telemetry, no lifecycle hooks: one
-  folder in, tool calls out.
+- **Local plugin.** It has no account, API key, or telemetry. Optional sync
+  between your devices runs through iCloud Drive.
 - **Read-only.** The folder is the app's; the plugin has no tool that changes
   anything in it.
 - **Cover pages stay hidden.** Pages you marked in the app as carrying a name
@@ -150,6 +150,7 @@ with `title: "ChatScan"`.
 - `src/server.ts` — the MCP wiring (tools, the brief resource, annotations,
   session instructions).
 - `src/stdio.ts` — the stdio bin, the only transport-specific file.
+- `src/discovery.ts` — selects the ChatScan library on the Mac for automatic sessions.
 - `test/contract.test.ts` — the one test file, against the synthetic fixture
   in `fixtures/`.
 - `packages/schema` (a sibling package) — the manifest definition the app and
@@ -181,13 +182,16 @@ The app writes this; the plugin reads it:
 <root>/<project>/<document>/manifest.json          # the document manifest
 <root>/<project>/<document>/pages/<blobHash>.jpg   # page images (sha256-addressed JPEGs)
 <root>/<project>/<document>/brief.md               # optional: the user's notes for their AI
+<root>/<project>/<document>/transcript.md          # optional: the user's saved transcript
 ```
 
-`manifest.json` carries two additive fields beside the manifest itself (the
+`manifest.json` can carry optional fields beside the manifest itself (the
 schema leaves unknown keys out, so each reader decides):
 
 - `"coverPages": [0]` — page indices marked as covers (the app writes it from
   its Cover page toggle).
+- `"finishedAt"` — the scanner's recorded completion time, for finding the
+  latest scan independently of iCloud delivery order.
 - `"documentType": "exam"` — the kind the user gave the document in the app:
   `exam`, `essay`, `assignment`, `notes`, `form` or `paperwork`. The server
   passes it through as written — the app owns the list — and reports it as

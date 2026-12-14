@@ -2,7 +2,7 @@
   "expo": {
     "name": "ChatScan",
     "slug": "chatscan",
-    "version": "0.1.0",
+    "version": "1.0.0",
     "scheme": "chatscan",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -11,9 +11,15 @@
       "supportsTablet": false,
       "bundleIdentifier": "app.chatscan.ios",
       "entitlements": {
-        "com.apple.developer.icloud-container-identifiers": ["iCloud.app.chatscan.ios"],
-        "com.apple.developer.icloud-services": ["CloudDocuments"],
-        "com.apple.developer.ubiquity-container-identifiers": ["iCloud.app.chatscan.ios"]
+        "com.apple.developer.icloud-container-identifiers": [
+          "iCloud.app.chatscan.ios"
+        ],
+        "com.apple.developer.icloud-services": [
+          "CloudDocuments"
+        ],
+        "com.apple.developer.ubiquity-container-identifiers": [
+          "iCloud.app.chatscan.ios"
+        ]
       },
       "infoPlist": {
         "UIFileSharingEnabled": true,
@@ -25,8 +31,10 @@
             "NSUbiquitousContainerName": "ChatScan",
             "NSUbiquitousContainerSupportedFolderLevels": "Any"
           }
-        }
-      }
+        },
+        "ITSAppUsesNonExemptEncryption": false
+      },
+      "buildNumber": "4"
     },
     "plugins": [
       "expo-sharing",
@@ -34,7 +42,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "ChatScan imports existing photos of document pages (the simulator capture path)."
+          "photosPermission": "ChatScan imports photos you choose as document pages."
         }
       ],
       [

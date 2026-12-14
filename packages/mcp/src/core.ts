@@ -205,6 +205,8 @@ export interface DocumentSummary {
    * Passed through as written — the app owns the list.
    */
   documentType: string | null;
+  /** Completion time recorded by the scanner, when supplied. */
+  finishedAt?: string;
   pageCount: number;
   /** Page indices the manifest marks as cover pages (hidden by default). */
   coverPages: number[];
@@ -219,6 +221,9 @@ export interface LoadedManifest {
   coverPages: number[];
   /** The additive document type; null when the manifest has none. */
   documentType: string | null;
+  finishedAt?: string;
+  /** Verified directory for the pages and any user-created transcript. */
+  documentFolder: string;
 }
 
 /**
@@ -232,6 +237,7 @@ export async function loadManifest(
   project: string,
   document: string,
 ): Promise<LoadedManifest> {
+  assertSegment(project, 'project');
   assertSegment(document, 'document');
   const file = safeJoin(root, project, document, 'manifest.json');
   await refuseLinks(root, file);
@@ -255,10 +261,13 @@ export async function loadManifest(
     const message = parsed.error.issues.map((issue) => issue.message).join('; ');
     throw new CoreError('manifest-invalid', `manifest.json is not a valid document manifest: ${message}`);
   }
+  const finishedAt = (raw as Record<string, unknown>)['finishedAt'];
   return {
     manifest: parsed.data,
     coverPages: readCoverPages(raw, parsed.data),
     documentType: readDocumentType(raw),
+    ...(typeof finishedAt === 'string' && Number.isFinite(Date.parse(finishedAt)) ? { finishedAt } : {}),
+    documentFolder: path.dirname(file),
   };
 }
 
@@ -295,12 +304,13 @@ export async function listDocuments(root: string, project: string): Promise<Docu
   const names = await documentDirs(root, project);
   const documents: DocumentSummary[] = [];
   for (const name of names) {
-    const { manifest, coverPages, documentType } = await loadManifest(root, project, name);
+    const { manifest, coverPages, documentType, finishedAt } = await loadManifest(root, project, name);
     const briefFile = briefPath(root, project, name);
     documents.push({
       name,
       examId: manifest.examId,
       documentType,
+      ...(finishedAt !== undefined ? { finishedAt } : {}),
       pageCount: manifest.pages.length,
       coverPages,
       hasBrief: await fs.access(briefFile).then(
@@ -364,7 +374,8 @@ export async function readPageImage(
   } catch {
     throw new CoreError(
       'not-found',
-      `page image missing on disk: ${project}/${document}/pages/${page.blobHash}.jpg`,
+      `page image missing on disk: ${project}/${document}/pages/${page.blobHash}.jpg. ` +
+        'If the scan is in iCloud, wait for its pages to finish syncing to this Mac and retry.',
     );
   }
   return { index, blobHash: page.blobHash, mimeType: page.mime, data: new Uint8Array(data) };

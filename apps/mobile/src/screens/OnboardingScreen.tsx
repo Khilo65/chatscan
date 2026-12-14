@@ -37,7 +37,7 @@ interface Props {
 
 const CARDS = [
   { title: 'Scan anything.', body: 'Paper, forms, notes. Point, tap, done.' },
-  { title: 'Stays on your phone.', body: 'Nothing is uploaded.' },
+  { title: 'Your scans, your control.', body: 'Saved on your iPhone. Finished scans can sync to your iCloud Drive.' },
   {
     // Broken deliberately: at 34 pt this would otherwise wrap as "…working / on?".
     title: 'What are you\nworking on?',

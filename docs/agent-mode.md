@@ -1,23 +1,23 @@
 # Agent mode — let your own AI read your ChatScan documents
 
-ChatScan keeps your documents on your phone. **Agent mode** lets an AI you
-already subscribe to — through Claude Code, Claude Desktop, Codex or the
-ChatGPT desktop app — read them, using the ChatScan plugin: a small program
-that runs on your Mac. No account with us, no API key, no upload by the app.
-What your AI does with the documents is up to you.
+ChatScan saves your scans on your iPhone and optionally exports finished documents to your own iCloud Drive. A local MCP companion lets a compatible AI on your Mac read those pages. The AI uses your own account; ChatScan does not provide transcription itself.
 
-```
-ChatScan (iPhone)                your Mac                              your AI
-  finished documents   ─────▶   the ChatScan folder   ─────▶   the ChatScan plugin   ──▶  Claude Code / Codex / ChatGPT
-  (a folder in Files)           (copied there by you)             (a local MCP server)
-```
+Each document has one folder containing `manifest.json` and its ordered page images. Ask your local agent to save one `transcript.md` beside that manifest. It needs file-writing access to the folder; the companion itself is read-only.
 
-> **Status today.** Everything in this guide works from a copy of this
-> repository. The plugin is one file in it and is started with Node.js; there
-> is nothing to download from a package registry and no publish step to wait
-> for.
+## Step 1 — Sync your scans to your Mac
 
-## Step 1 — Get the folder onto your Mac
+With iCloud Drive enabled on your iPhone and Mac under the same Apple Account,
+ChatScan exports finished scans to iCloud Drive. New installs turn sync on
+when you tap **Start scanning**. If you're upgrading an existing library, open
+**Connect your AI** and turn on **Sync to Mac** once. That switch also shows
+whether export has succeeded or needs a retry.
+
+Codex's ChatScan plugin can find the iCloud folder automatically. After you
+install it, finish a scan and ask Codex to transcribe your latest document.
+Allow time for Apple to sync the pages if the Mac sees the document before all
+of its images are available.
+
+### Manual transfer
 
 On the phone, open **Files → On My iPhone → ChatScan**. Inside is a folder
 called `ChatScan` holding your finished documents:
@@ -35,15 +35,12 @@ withdrawn until you finish it again.
 
 Notes:
 
-- The app does not yet write into iCloud Drive by itself; the copy is yours to
-  make.
+- Use manual transfer when iCloud sync is off or unavailable.
 - Folders are named by id (`project-001`, `doc-001`; older documents keep
   `exam-001`), so that renaming a document never changes the path your AI
   already knows. The names you typed are in `index.json`.
-- Give documents a type — Exam, Essay, Assignment, Notes, Form, Paperwork —
-  when you create a project (its new documents start with it) or on any
-  document's own screen. The type is in the document's `manifest.json` and
-  `list_documents` reports it, so your agent knows what it is reading.
+- Older scans keep any saved document type in `manifest.json`, and
+  `list_documents` still reports it.
 - To leave instructions for your AI, put a `brief.md` beside a document's
   `manifest.json` (plain Markdown: what you want done with this document).
   The app keeps the file, and the plugin serves it to your agent as that
@@ -58,7 +55,7 @@ Notes:
 
 You need **Node.js 22 or newer** and a copy of this repository on your Mac.
 The plugin is one file in it, `packages/mcp/bundle/chatscan-mcp.mjs`, and it
-takes one argument: the folder.
+discovers the synced folder automatically. Use `--root` to choose a manual copy.
 
 ```sh
 git clone https://github.com/Khilo65/chatscan.git ~/chatscan-mcp
@@ -96,27 +93,21 @@ Code accepts the same entry in `~/.claude.json` or a project's `.mcp.json`):
 
 ### Codex
 
-`~/.codex/config.toml`:
+Install the ChatScan plugin from your Codex marketplace, then open a local
+chat. For a direct MCP setup, add this to `~/.codex/config.toml`:
 
 ```toml
 [mcp_servers.chatscan]
 command = "node"
-args = ["/Users/me/chatscan-mcp/packages/mcp/bundle/chatscan-mcp.mjs", "--root", "/Users/me/ChatScan"]
+args = ["/Users/me/chatscan-mcp/packages/mcp/bundle/chatscan-mcp.mjs"]
 ```
 
-### ChatGPT desktop
+Add `"--root", "/Users/me/Documents/ChatScan"` only to choose a specific
+manually copied folder.
 
-The desktop app runs the same local server. **Settings → MCP servers → Add
-server**: a name, transport **STDIO**, and the command
+### Other AI clients
 
-```
-node /Users/me/chatscan-mcp/packages/mcp/bundle/chatscan-mcp.mjs --root /Users/me/ChatScan
-```
-
-then Save and Restart. It reads Codex's `config.toml` too, so the Codex entry
-above is enough if you have both. ChatGPT on the web cannot run a local
-server; a listing in ChatGPT's public directory needs a hosted server, which
-ChatScan does not operate.
+Use a client that supports a local MCP server over STDIO. Configure `node` and the absolute path to `chatscan-mcp.mjs` as above. Client support and installation steps vary. There is no hosted ChatScan connector for ChatGPT on the web.
 
 ## Step 3 — Ask
 
@@ -130,8 +121,10 @@ document:
 > Check each lab report against the brief beside it.
 
 The agent lists projects and documents, reads each page image one at a time,
-and answers. The plugin only reads: if you want a summary or notes kept, tell
-your agent where to save them.
+and answers. The plugin reads the scan. Codex can save one `transcript.md`
+beside the manifest using its local file tools. Ask it to read the pages in
+manifest order and to confirm any cover pages you want included. Writing a
+transcript uses the document folder's local permissions.
 
 ## What your agent can do
 
@@ -166,9 +159,9 @@ placed beside a document.
 
 ## What leaves your phone
 
-> ChatScan never sends your documents anywhere. They leave this phone only
-> when you move them — through Files, iCloud, or your own AI agent reading
-> that folder. What your agent does with them is governed by your account with
+> With Sync to Mac on, finished scans are exported to your own iCloud Drive.
+> Turning sync off stops new exports and leaves copies already in iCloud.
+> What your agent does with scanned pages is governed by your account with
 > its provider.
 
 In practice:
@@ -195,5 +188,4 @@ are the measure.
   which the agent can read but is not handed.
 - One unreadable `manifest.json` makes `list_documents` fail for its whole
   project. Run the validator on the folder if that happens.
-- The guide link in the app opens this page on GitHub. The repository is
-  private for now, so it opens only for its owner.
+- The guide and [privacy policy](privacy.md) are available in this public repository.

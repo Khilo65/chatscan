@@ -23,6 +23,7 @@ import type { RootStackParamList } from '../App';
 type Props = NativeStackScreenProps<RootStackParamList, 'ConnectAi'>;
 
 const GUIDE_URL = 'https://github.com/Khilo65/chatscan/blob/main/docs/agent-mode.md';
+const PRIVACY_URL = 'https://github.com/Khilo65/chatscan/blob/main/docs/privacy.md';
 
 const STEPS = [
   {
@@ -49,8 +50,6 @@ const SYNC_MESSAGES: Record<ICloudSyncStatus, string> = {
 };
 
 async function openGuide(): Promise<void> {
-  // The repository is private for now, so the link opens only for its owner;
-  // show the address rather than failing silently.
   await Linking.openURL(GUIDE_URL).catch(() => Alert.alert('Could not open the guide', GUIDE_URL));
 }
 
@@ -131,6 +130,12 @@ export function ConnectAiScreen({ navigation }: Props): React.JSX.Element {
           onPress={() => void openGuide()}
           style={styles.guide}
           testID="open-guide"
+        />
+        <PillButton
+          label="Privacy policy"
+          variant="secondary"
+          onPress={() => void Linking.openURL(PRIVACY_URL).catch(() => Alert.alert('Could not open the privacy policy', PRIVACY_URL))}
+          style={styles.guide}
         />
       </ScrollView>
     </View>

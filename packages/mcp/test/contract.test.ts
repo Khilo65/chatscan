@@ -32,6 +32,7 @@ import {
   readPageImage,
   resolveRoot,
 } from '../src/core.js';
+import { discoverRoot } from '../src/discovery.js';
 import { createChatscanServer } from '../src/server.js';
 
 const FIXTURE_ROOT = fileURLToPath(new URL('../fixtures/sync-root', import.meta.url));
@@ -257,6 +258,30 @@ describe('MCP server wiring (annotations, tools, resources)', () => {
     await client.close();
   });
 
+  it('reports where to save the document transcript and when the scan finished', async () => {
+    const { root } = await fixtureWithOutside();
+    const documentFolder = path.join(root, 'course-papers', 'paper-002');
+    const manifestPath = path.join(documentFolder, 'manifest.json');
+    const manifest: unknown = JSON.parse(await readFile(manifestPath, 'utf8'));
+    const finishedAt = '2026-12-08T16:00:00.000Z';
+    await writeFile(manifestPath, JSON.stringify({ ...(manifest as object), finishedAt }));
+    const client = await connectedClient(root);
+    try {
+      const manifestResult = await client.callTool({
+        name: 'get_document_manifest',
+        arguments: { project: 'course-papers', document: 'paper-002' },
+      });
+      expect(manifestResult.isError).toBeFalsy();
+      expect(JSON.parse((manifestResult.content?.[0] as { text: string }).text)).toMatchObject({
+        documentFolder, finishedAt,
+      });
+      const summaries = await listDocuments(root, 'course-papers');
+      expect(summaries.find((document) => document.name === 'paper-002')?.finishedAt).toBe(finishedAt);
+    } finally {
+      await client.close();
+    }
+  });
+
   it('hides the cover page over MCP; includeCover serves the image content', async () => {
     const client = await connectedClient(FIXTURE_ROOT);
     const refused = await client.callTool({
@@ -313,6 +338,29 @@ describe('MCP server wiring (annotations, tools, resources)', () => {
 // ---------------------------------------------------------------------------
 
 describe('the committed bundle runs on its own, over real stdio', () => {
+  it('stays connected while waiting for a library, then reads the first export', async () => {
+    const { outside: home } = await fixtureWithOutside();
+    const autoRoot = process.platform === 'darwin'
+      ? path.join(home, 'Library', 'Mobile Documents', 'iCloud~app~chatscan~ios', 'Documents', 'ChatScan')
+      : path.join(home, 'Documents', 'ChatScan');
+    const client = new Client({ name: 'discovery-test', version: '0.0.0' });
+    await client.connect(new StdioClientTransport({
+      command: process.execPath, args: [BUNDLE], env: { HOME: home, USERPROFILE: home }, stderr: 'ignore',
+    }));
+    try {
+      const pending = await client.callTool({ name: 'list_projects', arguments: {} });
+      expect(pending.isError).toBe(true);
+      expect((pending.content?.[0] as { text: string }).text).toContain('Waiting for your first ChatScan export');
+      await mkdir(path.dirname(autoRoot), { recursive: true });
+      await cp(FIXTURE_ROOT, autoRoot, { recursive: true });
+      const available = await client.callTool({ name: 'list_projects', arguments: {} });
+      expect(available.isError).toBeFalsy();
+      expect(JSON.parse((available.content?.[0] as { text: string }).text)).toHaveLength(2);
+    } finally {
+      await client.close();
+    }
+  }, 30_000);
+
   it('hand-shakes with title and icon, lists the tools, serves a page and a brief, refuses a link', async () => {
     const { root, outside } = await fixtureWithOutside();
     const { manifest } = await loadManifest(root, 'course-papers', 'paper-002');
@@ -380,7 +428,7 @@ describe('the committed bundle runs on its own, over real stdio', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Root resolution contract (flag > env; never guessed).
+// Root resolution contract (explicit configuration or ChatScan discovery).
 // ---------------------------------------------------------------------------
 
 describe('root resolution', () => {
@@ -388,5 +436,34 @@ describe('root resolution', () => {
     expect(resolveRoot('/tmp/a', { CHATSCAN_ROOT: '/tmp/b' })).toBe('/tmp/a');
     expect(resolveRoot(undefined, { CHATSCAN_ROOT: '/tmp/b' })).toBe('/tmp/b');
     expect(() => resolveRoot(undefined, {})).toThrow(/--root|CHATSCAN_ROOT/s);
+  });
+
+  it('waits for an iCloud export to appear without reconnecting', async () => {
+    const { outside: home } = await fixtureWithOutside();
+    const local = path.join(home, 'Documents', 'ChatScan');
+    const cloud = path.join(home, 'Library', 'Mobile Documents', 'iCloud~app~chatscan~ios', 'Documents', 'ChatScan');
+    await mkdir(local, { recursive: true });
+    const getRoot = discoverRoot(home, 'darwin');
+    await expectCoreError('root-missing', getRoot);
+    await mkdir(path.dirname(cloud), { recursive: true });
+    await cp(FIXTURE_ROOT, cloud, { recursive: true });
+    expect(await getRoot()).toBe(cloud);
+    await cp(FIXTURE_ROOT, local, { recursive: true });
+    expect(await getRoot()).toBe(cloud);
+    expect(await discoverRoot(home, 'darwin')()).toBe(cloud);
+  });
+
+  it('keeps a manually copied library separate for the duration of the session', async () => {
+    const { outside: home } = await fixtureWithOutside();
+    const local = path.join(home, 'Documents', 'ChatScan');
+    const cloud = path.join(home, 'Library', 'Mobile Documents', 'iCloud~app~chatscan~ios', 'Documents', 'ChatScan');
+    await mkdir(path.dirname(local), { recursive: true });
+    await cp(FIXTURE_ROOT, local, { recursive: true });
+    // An empty iCloud container must not hide a populated manual library.
+    await mkdir(cloud, { recursive: true });
+    const getRoot = discoverRoot(home, 'darwin');
+    expect(await getRoot()).toBe(local);
+    await mkdir(cloud, { recursive: true });
+    expect(await getRoot()).toBe(local);
   });
 });

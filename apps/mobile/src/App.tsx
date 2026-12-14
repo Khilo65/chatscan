@@ -2,7 +2,7 @@
  * ChatScan mobile: the Projects → Documents → Pages capture app
  * (docs/design/capture-flow.md). Onboarding on first launch only,
  * then CAMERA-AS-HOME — the camera is the app's home screen and never closes
- * during a capture run. No cloud, no auth.
+ * during a capture run. Optional iCloud Drive sync; no ChatScan account.
  *
  * Deep links (used to drive the simulator run from the CLI; §6 of the
  * design note):
@@ -75,11 +75,13 @@ const linking = {
       Projects: 'projects',
       DocumentDetail: 'document/:documentId',
       ConnectAi: 'connect-ai',
-      DebugDocument: 'debug/document/:documentId',
-      Proof: 'proof',
-      DevSeed: 'dev/seed',
-      DevDump: 'dev/dump-manifests',
-      DevReset: 'dev/reset',
+      ...(__DEV__ ? {
+        DebugDocument: 'debug/document/:documentId',
+        Proof: 'proof',
+        DevSeed: 'dev/seed',
+        DevDump: 'dev/dump-manifests',
+        DevReset: 'dev/reset',
+      } : {}),
     },
   },
 };
@@ -120,6 +122,8 @@ function Navigator(): React.JSX.Element | null {
         options={{ headerShown: false }}
       />
       <Stack.Screen name="ConnectAi" component={ConnectAiScreen} options={{ headerShown: false }} />
+      {__DEV__ && (
+        <>
       <Stack.Screen
         name="DebugDocument"
         component={DebugDocumentScreen}
@@ -129,6 +133,8 @@ function Navigator(): React.JSX.Element | null {
       <Stack.Screen name="DevSeed" component={DevSeedScreen} options={{ title: 'Dev: seed' }} />
       <Stack.Screen name="DevDump" component={DevDumpScreen} options={{ title: 'Dev: manifests' }} />
       <Stack.Screen name="DevReset" component={DevResetScreen} options={{ title: 'Dev: reset' }} />
+        </>
+      )}
     </Stack.Navigator>
   );
 }
