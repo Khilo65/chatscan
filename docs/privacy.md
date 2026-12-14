@@ -1,6 +1,6 @@
 # ChatScan privacy policy
 
-Effective December 13, 2026. ChatScan is provided by Cruxible Corp.
+Effective December 14, 2026. ChatScan is provided by Cruxible Corp.
 
 ## Your scans
 
@@ -13,6 +13,8 @@ When Sync to Mac is on, ChatScan exports finished scans to your own iCloud Drive
 ## Sharing and AI
 
 ChatScan shares files through the system share sheet only when you choose to share them. The iPhone app does not send pages to an AI service or perform AI transcription. If you connect the optional Mac companion and ask your AI to read pages, your chosen AI provider receives those pages under your account and its terms. Review that provider's privacy settings before sharing sensitive documents.
+
+The Mac companion can prepare alternate image views locally and save them with their source and processing records under the selected document's `processing/` folder. Original scans are preserved. If that folder is in iCloud Drive, generated views can also sync through your Apple Account. Your AI provider receives the source pages and views your agent chooses to read.
 
 ## Permissions and control
 

@@ -15,6 +15,31 @@ import { discoverRoot } from './discovery.js';
 import { SERVER_NAME, SERVER_VERSION, createChatscanServer } from './server.js';
 
 import { existsSync, statSync } from 'node:fs';
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { renderViews } from './image-views.js';
+import type { Renderer } from './workspace.js';
+
+type RenderArgs = Parameters<typeof renderViews>;
+
+const renderOffThread: Renderer = (data, views, region, adjustments) => new Promise((resolve, reject) => {
+  const worker = new Worker(new URL(import.meta.url), { workerData: [data, views, region, adjustments] });
+  const timer = setTimeout(() => {
+    void worker.terminate();
+    reject(new Error('page view preparation timed out'));
+  }, 20_000);
+  worker.once('message', (message: ReturnType<typeof renderViews>) => {
+    clearTimeout(timer);
+    resolve(message);
+  });
+  worker.once('error', (error) => {
+    clearTimeout(timer);
+    reject(error);
+  });
+  worker.once('exit', (code) => {
+    clearTimeout(timer);
+    reject(new Error(`page view worker stopped before returning an image (exit ${code})`));
+  });
+});
 
 /** Parse `--root <dir>` / `--root=<dir>` from argv (CHATSCAN_ROOT as fallback,
  * handled in resolveRoot). Unknown flags are ignored so agents can pass
@@ -37,15 +62,19 @@ async function main(): Promise<void> {
       throw new CoreError('root-missing', `sync folder is not a directory: ${root}`);
     }
   }
-  const server = createChatscanServer(root);
+  const server = createChatscanServer(root, renderOffThread);
   await server.connect(new StdioServerTransport());
   // stderr only — stdout is the MCP channel.
   console.error(`${SERVER_NAME} v${SERVER_VERSION} ready — sync root: ${typeof root === 'string' ? root : 'automatic discovery'}`);
 }
 
-main().catch((error) => {
-  console.error(
-    `${SERVER_NAME}: ${error instanceof Error ? error.message : String(error)}`,
-  );
-  process.exit(1);
-});
+if (isMainThread) {
+  main().catch((error) => {
+    console.error(
+      `${SERVER_NAME}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    process.exit(1);
+  });
+} else {
+  parentPort!.postMessage(renderViews(...workerData as RenderArgs));
+}

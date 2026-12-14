@@ -27,7 +27,7 @@ For installation, manual transfers and compatible MCP clients, see the
 
 ```
 apps/mobile       ChatScan — the iPhone app (Expo): camera, projects, documents, the folder in Files
-packages/mcp      The plugin — a local, read-only MCP server over that folder
+packages/mcp      The plugin — a local MCP server with managed image views over that folder
                   (source in src/, the one committed file people run in bundle/)
 packages/schema   The document manifest: the one definition the app and the plugin share
 brand             The ChatScan icon: SVG sources and the script that renders every size
@@ -54,7 +54,14 @@ not been published to the App Store.
 - **Never commit real documents.** Everything under `fixtures/` and
   `apps/mobile/scripts/synthetic/` is synthetic and must stay so.
 - Never commit secrets (`.env*` is git-ignored).
-- The plugin reads the folder and never writes to it; the folder is the app's.
+- Source scans stay unchanged. The plugin writes only derived views and their records under `processing/`.
+
+## Reading pipeline
+
+The standard is source-first adaptive reading: original pages, lossless alternate
+views, bounded crop/zoom and contrast tools, and explicit uncertainty. All views
+keep their source-page identity; your agent saves one consolidated `transcript.md`.
+See [the reading pipeline](./docs/reading-pipeline.md) for behavior and evaluation limits.
 
 ## Licence
 

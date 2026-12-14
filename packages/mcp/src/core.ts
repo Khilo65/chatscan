@@ -16,8 +16,8 @@
  * includeCover: true — and "documentType": "<kind>", the type the user gave
  * the document in the app.
  *
- * This server reads the folder and never writes to it. The folder is the
- * app's: it owns every file in it.
+ * Source pages and manifests are read-only. The workspace service uses
+ * these path checks for derived files under processing/.
  */
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
@@ -89,7 +89,7 @@ function assertSegment(value: string, what: string): string {
 }
 
 /** Root-contained join: every child path must resolve inside the root. */
-function safeJoin(root: string, ...segments: readonly string[]): string {
+export function safeJoin(root: string, ...segments: readonly string[]): string {
   const resolved = path.resolve(root, ...segments);
   const normalizedRoot = path.resolve(root);
   if (resolved !== normalizedRoot && !resolved.startsWith(normalizedRoot + path.sep)) {
@@ -106,7 +106,7 @@ function safeJoin(root: string, ...segments: readonly string[]): string {
  * must be a real file or folder; the root itself may be a link — where the
  * user keeps the folder is their business.
  */
-async function refuseLinks(root: string, target: string): Promise<void> {
+export async function refuseLinks(root: string, target: string): Promise<void> {
   let current = path.resolve(root);
   const parts = path.relative(current, target).split(path.sep).filter((part) => part !== '');
   for (const part of parts) {

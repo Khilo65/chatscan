@@ -2,7 +2,7 @@
 
 ChatScan saves your scans on your iPhone and optionally exports finished documents to your own iCloud Drive. A local MCP companion lets a compatible AI on your Mac read those pages. The AI uses your own account; ChatScan does not provide transcription itself.
 
-Each document has one folder containing `manifest.json` and its ordered page images. Ask your local agent to save one `transcript.md` beside that manifest. It needs file-writing access to the folder; the companion itself is read-only.
+Each document has one folder containing `manifest.json` and its ordered page images. Ask your local agent to save one `transcript.md` beside that manifest. It needs file-writing access to save the transcript. The companion can prepare and save derived views under `processing/`; it preserves the source pages and existing transcripts.
 
 ## Step 1 — Sync your scans to your Mac
 
@@ -120,15 +120,18 @@ document:
 
 > Check each lab report against the brief beside it.
 
-The agent lists projects and documents, reads each page image one at a time,
-and answers. The plugin reads the scan. Codex can save one `transcript.md`
-beside the manifest using its local file tools. Ask it to read the pages in
-manifest order and to confirm any cover pages you want included. Writing a
-transcript uses the document folder's local permissions.
+The agent opens the selected workspace and starts with original page images.
+Alternate views prepare on the Mac in the background. It can crop, zoom or
+adjust a difficult region, comparing the results with the original. These are
+views of the same page, not extra pages. Codex saves one `transcript.md` beside
+the manifest using its local file tools, in manifest order, with uncertain text
+marked and confirmed duplicate photos referenced without counting them twice.
+Confirm any cover pages you want included. Writing a transcript uses the
+document folder's local permissions. See [the reading pipeline](reading-pipeline.md).
 
 ## What your agent can do
 
-Four tools, nothing else, all read-only (the full table with annotations is
+Seven tools; workspace preparation and saved views write only derived files (the full table with annotations is
 in [`packages/mcp/README.md`](../packages/mcp/README.md)):
 
 | Tool | What it does |
@@ -137,6 +140,9 @@ in [`packages/mcp/README.md`](../packages/mcp/README.md)):
 | `list_documents` | A project's documents, with their type, page counts and which pages are covers. |
 | `get_document_manifest` | One document's manifest. |
 | `get_page_image` | Exactly one page image per call. |
+| `open_document_workspace` | Source paths, the standard reading policy, and background view preparation status. |
+| `render_page_views` | Original or lossless alternate views of one source page or crop. |
+| `save_page_view` | Save a useful view and its source/crop/recipe record under `processing/agent/`. |
 
 And one thing it is **given** rather than left to assume: any `brief.md` you
 placed beside a document.
@@ -147,8 +153,9 @@ placed beside a document.
   other personal details in the app (document → **Cover page**). The plugin refuses to serve them
   unless your agent passes `includeCover: true`, and the tool's error says
   exactly that — so it happens only when you ask for it.
-- **Read-only.** The plugin has no tool that writes, so nothing in the folder
-  is changed by your agent's session.
+- **Source preservation.** The plugin writes only derived files under
+  `processing/`; sources, manifests, briefs and existing transcripts are preserved.
+  Generated views in iCloud Drive may sync to your other devices.
 - **Nothing in the folder leads outside it.** The plugin reads only inside
   your ChatScan folder. A link in the folder — a page, a manifest, or a
   document folder pointing somewhere else on your Mac — is refused, never

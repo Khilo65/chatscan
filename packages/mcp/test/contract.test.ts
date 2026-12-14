@@ -229,7 +229,7 @@ describe('MCP server wiring (annotations, tools, resources)', () => {
     return client;
   }
 
-  it('exposes exactly the four read-only tools', async () => {
+  it('marks only the workspace and saved-view tools as writing files', async () => {
     const client = await connectedClient(FIXTURE_ROOT);
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual([
@@ -237,10 +237,13 @@ describe('MCP server wiring (annotations, tools, resources)', () => {
       'get_page_image',
       'list_documents',
       'list_projects',
+      'open_document_workspace',
+      'render_page_views',
+      'save_page_view',
     ]);
     for (const tool of tools) {
       expect(tool.annotations, tool.name).toEqual({
-        readOnlyHint: true,
+        readOnlyHint: !['open_document_workspace', 'save_page_view'].includes(tool.name),
         destructiveHint: false,
         idempotentHint: true,
         openWorldHint: false,
@@ -338,6 +341,84 @@ describe('MCP server wiring (annotations, tools, resources)', () => {
 // ---------------------------------------------------------------------------
 
 describe('the committed bundle runs on its own, over real stdio', () => {
+  it('prepares three views in the worker and returns crops with source provenance', async () => {
+    const { root, outside } = await fixtureWithOutside();
+    const project = 'course-papers';
+    const document = 'paper-001';
+    const { manifest, documentFolder } = await loadManifest(root, project, document);
+    const source = manifest.pages[1]!;
+    const file = path.join(documentFolder, 'pages', source.blobHash + '.jpg');
+    const sourceBytes = await readFile(file);
+    const manifestBytes = await readFile(path.join(documentFolder, 'manifest.json'));
+    await writeFile(path.join(documentFolder, 'transcript.md'), 'User-owned transcript');
+    const client = new Client({ name: 'workspace-test', version: '1' });
+    await client.connect(new StdioClientTransport({
+      command: process.execPath, args: [BUNDLE, '--root', root], stderr: 'ignore',
+    }));
+    try {
+      const args = { project, document };
+      const legacyFolder = path.join(documentFolder, 'processing', 'generated', source.blobHash, 'chatscan-page-views-v2');
+      await mkdir(legacyFolder, { recursive: true });
+      await writeFile(path.join(legacyFolder, 'pencil.jpg'), 'Keep old generated files');
+      const opened = await client.callTool({ name: 'open_document_workspace', arguments: args });
+      expect(opened.isError).toBeFalsy();
+      const workspace = JSON.parse((opened.content?.[0] as { text: string }).text);
+      expect(workspace.pages).toHaveLength(2);
+      expect(workspace.readingPolicy).toMatchObject({ version: 'source-first-adaptive-v1', sourceFirst: true, generatedMimeType: 'image/png' });
+      const indexFile = path.join(documentFolder, 'processing', 'index.json');
+      await expect.poll(async () => {
+        const index = JSON.parse(await readFile(indexFile, 'utf8')) as {
+          pages: { status: string; views: { file: string }[]; blobHash: string }[];
+        };
+        expect(index.pages.map((p) => p.blobHash)).toEqual(manifest.pages.map((p) => p.blobHash));
+        for (const page of index.pages) {
+          for (const view of page.views) {
+            expect(view.file).toMatch(/chatscan-page-views-v3-png\/[^/]+\.png$/);
+            const bytes = await readFile(path.join(documentFolder, view.file));
+            expect(bytes.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+          }
+        }
+        return index.pages.map((p) => [p.status, p.views.length]);
+      }, { timeout: 5000 }).toEqual([['cover-hidden', 0], ['ready', 3]]);
+      const region = { x: 0.25, y: 0.25, width: 0.5, height: 0.5 };
+      const crop = await client.callTool({
+        name: 'render_page_views', arguments: { ...args, index: source.index,
+          blobHash: source.blobHash, views: ['original', 'pencil'], region },
+      });
+      expect(crop.isError).toBeFalsy();
+      expect(crop.content?.map((item: { type: string }) => item.type)).toEqual(['text', 'image', 'image']);
+      expect(crop.content?.slice(1).map((item) => (item as { mimeType: string }).mimeType)).toEqual(['image/png', 'image/png']);
+      expect(JSON.parse((crop.content?.[0] as { text: string }).text)).toMatchObject({
+        index: source.index, blobHash: source.blobHash, sourceRegion: region,
+        views: [{ view: 'original', width: 12, height: 12 }, { view: 'pencil', width: 12, height: 12 }],
+      });
+      const cover = await client.callTool({
+        name: 'render_page_views',
+        arguments: { ...args, index: 0, blobHash: manifest.pages[0]!.blobHash, views: ['pencil'] },
+      });
+      expect(cover.isError).toBe(true);
+      expect((cover.content?.[0] as { text: string }).text).toContain('cover-hidden');
+      const stale = await client.callTool({
+        name: 'render_page_views', arguments: { ...args, index: source.index, blobHash: 'a'.repeat(64), views: ['pencil'] },
+      });
+      expect(stale.isError).toBe(true);
+      expect((stale.content?.[0] as { text: string }).text).toContain('source page changed');
+      expect(await readFile(file)).toEqual(sourceBytes);
+      expect(await readFile(path.join(documentFolder, 'manifest.json'))).toEqual(manifestBytes);
+      expect(await readFile(path.join(documentFolder, 'transcript.md'), 'utf8')).toBe('User-owned transcript');
+      expect(await readFile(path.join(legacyFolder, 'pencil.jpg'), 'utf8')).toBe('Keep old generated files');
+
+      await symlink(outside, path.join(root, project, 'paper-002', 'processing'));
+      const linked = await client.callTool({
+        name: 'open_document_workspace', arguments: { project, document: 'paper-002' },
+      });
+      expect(linked.isError).toBe(true);
+      expect((linked.content?.[0] as { text: string }).text).toContain('bad-path');
+    } finally {
+      await client.close();
+    }
+  }, 30_000);
+
   it('stays connected while waiting for a library, then reads the first export', async () => {
     const { outside: home } = await fixtureWithOutside();
     const autoRoot = process.platform === 'darwin'
@@ -399,6 +480,9 @@ describe('the committed bundle runs on its own, over real stdio', () => {
         'get_page_image',
         'list_documents',
         'list_projects',
+        'open_document_workspace',
+        'render_page_views',
+        'save_page_view',
       ]);
 
       const served = await client.callTool({
