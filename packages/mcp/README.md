@@ -77,7 +77,7 @@ Use a client that supports a local MCP server over STDIO. Configure the same Nod
 
 ## What your agent can do
 
-Four tools, nothing else — all read-only:
+Seven tools. Workspace preparation and saved views write only derived files:
 
 | Tool | What it does |
 |---|---|
@@ -85,6 +85,9 @@ Four tools, nothing else — all read-only:
 | `list_documents` | A project's documents, with page counts, cover pages, and completion times when available. |
 | `get_document_manifest` | One document's page list and Mac folder path. |
 | `get_page_image` | Exactly one page image per call. |
+| `open_document_workspace` | Original page paths, standard reading policy and background preparation status. |
+| `render_page_views` | Up to three source-bound views of one page or crop, without saving. |
+| `save_page_view` | Save one view with its reproducible source/crop/recipe record. |
 
 And one thing it is **given** rather than left to assume: any `brief.md` you
 placed beside a document — the notes you want your AI to follow for it.
@@ -93,15 +96,20 @@ Then talk to your agent as usual — for example: *list the documents in my Essa
 project, read each one, and summarize them* — or with your own criteria: *check
 each lab report against the brief beside it.*
 
-The plugin reads the scan. For a transcript, ask Codex to save one
-`transcript.md` in the document folder returned by the plugin.
+Open the selected workspace, read original pages immediately, and use alternate
+views for difficult regions. The Mac prepares shadow-corrected, ink-color and
+pencil views in the background. Generated views use lossless PNG; an unchanged
+full original is returned as its exact JPEG bytes. For a transcript, ask Codex
+to save one `transcript.md` beside the manifest. The [standard reading policy](../../docs/reading-pipeline.md)
+keeps fragments and uncertainty, page identities and duplicate-photo handling explicit.
 
 ## Privacy
 
 - **Local plugin.** It has no account, API key, or telemetry. Optional sync
   between your devices runs through iCloud Drive.
-- **Read-only.** The folder is the app's; the plugin has no tool that changes
-  anything in it.
+- **Sources stay unchanged.** Workspace and save tools write only derived views
+  and records under `processing/`. Source pages, manifests, briefs, transcripts
+  and unrecognized files are preserved. Generated files in iCloud may sync.
 - **Cover pages stay hidden.** Pages you marked in the app as carrying a name
   or an ID are refused unless your agent passes `includeCover: true` — which
   happens only when you ask for it.
@@ -149,8 +157,11 @@ with `title: "ChatScan"`.
   session instructions).
 - `src/stdio.ts` — the stdio bin, the only transport-specific file.
 - `src/discovery.ts` — selects the ChatScan library on the Mac for automatic sessions.
-- `test/contract.test.ts` — the one test file, against the synthetic fixture
-  in `fixtures/`.
+- `src/reading-policy.ts` — the standard source-first adaptive reading guidance.
+- `src/image-views.ts`, `src/image-recipe.ts`, `src/image-png.ts` — bounded deterministic image views and lossless transport.
+- `src/workspace.ts` — background preparation and managed saved-view provenance.
+- `test/contract.test.ts` — MCP and standalone-worker contracts against the synthetic fixture in `fixtures/`.
+- Other `test/*.test.ts` files cover lossless pixels, bounded recipes and managed saved views.
 - `packages/schema` (a sibling package) — the manifest definition the app and
   the plugin share; bundled into the one file.
 
@@ -162,8 +173,25 @@ with `title: "ChatScan"`.
 | `list_documents` | `project` | same read-only set |
 | `get_document_manifest` | `project`, `document` | same read-only set |
 | `get_page_image` | `project`, `document`, `index`, `includeCover?` | same read-only set |
+| `open_document_workspace` | `project`, `document` | same set except `readOnlyHint: false` |
+| `render_page_views` | `project`, `document`, `index`, `blobHash`, `views`, `region?`, `adjustments?`, `includeCover?` | same read-only set |
+| `save_page_view` | `project`, `document`, `index`, `blobHash`, `view`, `region?`, `adjustments?`, `includeCover?` | same set except `readOnlyHint: false` |
 
 Per-call data minimization: `get_page_image` returns exactly one page.
+
+Rendering accepts `original`, `shadow-corrected`, `ink-color`, `pencil`, and
+`threshold`. A region uses normalized original-source `x`, `y`, `width`, and
+`height`; crop first, then adjust. Recipes select one base view and compose
+1–8 bounded `rotate`, `resize`, `channel-mix`, `gamma`, `percentile`,
+`local-background`, `contrast`, `blur`, or `sharpen` operations. Each intermediate
+fits 4096 pixels per edge and 8 megapixels. Responses include actual MIME types,
+source-pixel bounds and recipe steps. Compare enhanced strokes with the original.
+
+Saved views use a digest of source identity, crop, recipe and output encoding.
+Exact matching files are reused; modified, incomplete or unrecognized files
+are refused without overwriting them. The PNG cache version has its own directory,
+so older generated JPEGs remain untouched. Work runs off the MCP event loop,
+one render job at a time with interactive requests ahead of queued preparation.
 
 ## Resources
 
@@ -172,7 +200,7 @@ Per-call data minimization: `get_page_image` returns exactly one page.
 
 ## Synced-folder layout
 
-The app writes this; the plugin reads it:
+The app writes manifests and sources; the plugin prepares derived working files:
 
 ```
 <root>/index.json                                  # app-written summary (ADVISORY — the
@@ -181,6 +209,10 @@ The app writes this; the plugin reads it:
 <root>/<project>/<document>/pages/<blobHash>.jpg   # page images (sha256-addressed JPEGs)
 <root>/<project>/<document>/brief.md               # optional: the user's notes for their AI
 <root>/<project>/<document>/transcript.md          # optional: the user's saved transcript
+<root>/<project>/<document>/processing/index.json # source identities, reading policy and view status
+<root>/<project>/<document>/processing/generated/<blobHash>/chatscan-page-views-v3-png/<view>.png
+<root>/<project>/<document>/processing/agent/<blobHash>/<recipeDigest>.png # generated saved view
+<root>/<project>/<document>/processing/agent/<blobHash>/<recipeDigest>.json # provenance
 ```
 
 `manifest.json` can carry optional fields beside the manifest itself (the
@@ -210,8 +242,9 @@ root itself may be a link.
 If a manifest marks page(s) as covers (they often carry a name or personal
 details), `get_page_image` **refuses** them with a clear message unless the
 caller passes `includeCover: true`.
+This also applies to render/save calls; background preparation skips covers.
 
-## Smoke run (raw stdio against the committed bundle, on a scratch copy of the synthetic fixture)
+## Historical read-only smoke run
 
 ```
 [server stderr] chatscan-mcp v0.1.0 ready — sync root: /var/folders/…/sync-root
