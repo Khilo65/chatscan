@@ -1,21 +1,6 @@
 /**
- * Capture processing: on-device downscale (~1600px longest edge) + EXIF strip
- * at capture time (the unit of storage is a ~1500–2000px page image; a
- * document is never turned into a PDF here).
- *
- * BOTH variants are retained, both content-addressed:
- *   • ORIGINAL:  the downscaled, EXIF-stripped, otherwise untouched JPEG at
- *     documents/pages/originals/<sha256>.jpg — the revert/preview copy.
- *   • ENHANCED:  the enhancement chain (white-point → flat-field glare →
- *     contrast → sharpen; src/lib/enhance.ts) applied to the downscaled
- *     image, re-encoded fresh (EXIF-free) at
- *     documents/pages/<sha256>.jpg — what the manifest references.
- *
- * EXIF stripping: `saveAsync` re-encodes the image into a fresh JPEG via the
- * platform image pipeline — no EXIF metadata is carried over from the source.
- * The enhanced variant is likewise a fresh encode (from raw RGBA), so it also
- * carries no EXIF. Both stored copies are content-addressed by the sha256 of
- * their bytes (the manifest's `blobHash`), so identical captures dedupe by construction.
+ * Save each page as a color JPEG with a 1600px longest-edge cap. The native
+ * re-encode strips EXIF. The manifest uses the sha256 of those JPEG bytes.
  */
 import * as Crypto from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
@@ -73,23 +58,18 @@ function originalsDirectory(): Directory {
 }
 
 /** Write bytes under their content address; identical bytes never rewrite. */
-function storeContentAddressed(
+async function storeContentAddressed(
   dir: Directory,
   blobHash: string,
   bytes: Uint8Array<ArrayBuffer>,
-): File {
+): Promise<File> {
   const file = new File(dir, `${blobHash}.jpg`);
-  if (!file.exists) file.write(bytes);
+  if (!file.exists) await file.write(bytes);
   return file;
 }
 
-/**
- * Downscale + EXIF-strip one raw capture, apply the enhancement
- * chain, and file BOTH variants under their content addresses. This is the
- * single code path every capture source goes through (library import,
- * expo-camera shot, dev seed).
- */
-export async function processCapture(raw: RawCapture): Promise<StoredPage> {
+/** Save the original color page for the draft and its eventual export. */
+export async function prepareCapture(raw: RawCapture): Promise<StoredPage> {
   const source = await measure(raw);
   const longestEdge = Math.max(source.width, source.height);
   const scale = Math.min(1, MAX_LONG_EDGE / longestEdge);
@@ -104,14 +84,29 @@ export async function processCapture(raw: RawCapture): Promise<StoredPage> {
   const rendered = await context.renderAsync();
   // Re-encode as JPEG: the rewrite strips EXIF metadata and normalizes mime.
   const saved = await rendered.saveAsync({ format: SaveFormat.JPEG, compress: 0.8 });
-  await rendered.release();
-
   const tmp = new File(saved.uri);
-  const originalBytes = await tmp.bytes();
+  try {
+    const bytes = await tmp.bytes();
+    const blobHash = await sha256Hex(bytes);
+    const original = await storeContentAddressed(originalsDirectory(), blobHash, bytes);
+    return {
+      blobHash,
+      mime: 'image/jpeg',
+      width: saved.width,
+      height: saved.height,
+      localUri: original.uri,
+      addedAt: new Date().toISOString(),
+    };
+  } finally {
+    await rendered.release();
+    if (tmp.exists) tmp.delete();
+  }
+}
 
-  // ORIGINAL — retained untouched (the preview/revert copy).
-  const originalHash = await sha256Hex(originalBytes);
-  const originalFile = storeContentAddressed(originalsDirectory(), originalHash, originalBytes);
+/** Save both variants for the synthetic development fixture. */
+export async function processCapture(raw: RawCapture): Promise<StoredPage> {
+  const page = await prepareCapture(raw);
+  const originalBytes = await new File(page.localUri).bytes();
 
   // ENHANCED — the enhancement chain over the downscaled image. If it ever
   // throws, fall back to the original bytes rather than dropping the page
@@ -133,17 +128,13 @@ export async function processCapture(raw: RawCapture): Promise<StoredPage> {
     console.warn('[enhance] chain failed — storing the original as this page:', err);
   }
   const blobHash = await sha256Hex(enhancedBytes);
-  const enhancedFile = storeContentAddressed(pagesDirectory(), blobHash, enhancedBytes);
-
-  if (tmp.exists) tmp.delete();
+  if (blobHash === page.blobHash) return page;
+  const enhancedFile = await storeContentAddressed(pagesDirectory(), blobHash, enhancedBytes);
 
   return {
+    ...page,
     blobHash,
-    mime: 'image/jpeg',
-    width: saved.width,
-    height: saved.height,
     localUri: enhancedFile.uri,
-    addedAt: new Date().toISOString(),
-    original: { blobHash: originalHash, localUri: originalFile.uri },
+    original: { blobHash: page.blobHash, localUri: page.localUri },
   };
 }

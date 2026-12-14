@@ -46,11 +46,12 @@ export function syncedManifest(
   document: StoredDocument,
   documentPages: StoredPage[],
   captureSession: CaptureSession,
-): CaptureManifest & { coverPages?: number[]; documentType?: DocumentType } {
+): CaptureManifest & { coverPages?: number[]; documentType?: DocumentType; finishedAt?: string } {
   const manifest = buildDocumentManifest(document, documentPages, captureSession);
   const coverPages = coverPageIndices(document, documentPages);
   return {
     ...manifest,
+    ...(document.finishedAt !== undefined ? { finishedAt: document.finishedAt } : {}),
     ...(coverPages.length > 0 ? { coverPages } : {}),
     ...(document.type !== undefined ? { documentType: document.type } : {}),
   };

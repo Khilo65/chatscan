@@ -17,8 +17,7 @@
  *                      exactly centred, whatever the side labels weigh.
  *   12 + [safe bottom]
  *
- * Capture is tap-to-shoot (auto-capture-on-stability was tried and rejected);
- * the enhancement is automatic and never mentioned on this screen.
+ * Capture is tap-to-shoot. Page files are saved as they come in.
  */
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
@@ -31,7 +30,7 @@ import {
   Alert,
   Easing,
   Image,
-  Keyboard,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -43,16 +42,14 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { PillButton, TextButton } from '../components/Button';
-import { DocumentTypePicker } from '../components/DocumentTypePicker';
 import { Icon } from '../components/Icon';
 import { Sheet, SheetSeparator } from '../components/Sheet';
-import { TypeRow } from '../components/TypeRow';
-import { processCapture } from '../lib/images';
+import { prepareCapture, type RawCapture } from '../lib/images';
 import { countedDocuments, useCaptureStore } from '../lib/store';
 import { colors, margin, radius, round, size, space, text, white } from '../theme';
 import type { RootStackParamList } from '../App';
 import { OnboardingScreen } from './OnboardingScreen';
-import type { DocumentType, StoredPage } from '../types';
+import type { StoredPage } from '../types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Camera'>;
 
@@ -66,6 +63,9 @@ const HINT_BLOCK = 44;
 const PILL_BLOCK = 56 + space.md;
 /** The shutter ring overhangs the 44-pt control row by this much on top. */
 const RING_OVERHANG = (76 - size.round) / 2;
+// The normalized page is capped at 1600px. A 1920px preset avoids a
+// full-resolution still while keeping enough pixels for that output.
+const IOS_PICTURE_SIZE = '1920x1080';
 
 export function CameraScreen({ navigation }: Props): React.JSX.Element {
   const store = useCaptureStore();
@@ -74,6 +74,13 @@ export function CameraScreen({ navigation }: Props): React.JSX.Element {
   const [ready, setReady] = useState(false);
   const [noCamera, setNoCamera] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const inputInFlight = useRef(false);
+  const finishRequested = useRef<string | null>(null);
+  const savingOriginals = useRef(Promise.resolve());
+  const nextCapture = useRef(0);
+  const [pendingPreviews, setPendingPreviews] = useState<Array<{ id: number; documentId: string; uri: string }>>([]);
+  const currentStore = useRef(store);
+  currentStore.current = store;
 
   // Self-heal: active project + draft must exist once onboarded (covers the
   // migrated-v1 path and any partially-persisted state).
@@ -93,59 +100,79 @@ export function CameraScreen({ navigation }: Props): React.JSX.Element {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
   // ---- capture ----------------------------------------------------------
-  async function ingest(uris: { uri: string; width: number; height: number }[]): Promise<void> {
-    for (const shot of uris) {
-      setBusy('Processing page…');
-      try {
-        const page = await processCapture(shot);
-        store.addPages([page]);
-      } catch (err) {
-        Alert.alert('Could not add page', String(err));
+  function queueOriginals(documentId: string, shots: RawCapture[]): void {
+    const queued = shots.map((shot) => ({
+      id: nextCapture.current++,
+      documentId,
+      uri: shot.uri,
+      shot,
+    }));
+    setPendingPreviews((previous) => [...previous, ...queued]);
+
+    // Only native image normalization and file I/O run while shooting.
+    // Keep commits in shutter order, even when the next shot is already ready.
+    savingOriginals.current = savingOriginals.current.then(async () => {
+      for (const capture of queued) {
+        try {
+          const original = await prepareCapture(capture.shot);
+          currentStore.current.addPages([original], capture.documentId);
+        } catch (error) {
+          Alert.alert('Could not save page', String(error));
+        } finally {
+          setPendingPreviews((previous) => previous.filter((page) => page.id !== capture.id));
+        }
       }
-    }
-    setBusy(null);
+    });
   }
 
   async function takePhoto(): Promise<void> {
-    if (!cameraRef.current || busy !== null) return;
+    const documentId = store.activeDocument?.id;
+    if (!cameraRef.current || documentId === undefined || inputInFlight.current) return;
+    inputInFlight.current = true;
     setBusy('Capturing…');
     try {
       const shot = await cameraRef.current.takePictureAsync({ quality: 1 });
-      if (shot) await ingest([{ uri: shot.uri, width: shot.width, height: shot.height }]);
+      if (shot) queueOriginals(documentId, [shot]);
     } catch {
-      // No usable camera here (the iOS simulator has none). Say so in place —
-      // no modal — and point at the import path that does work.
+      // The simulator has no camera. The photo library remains available.
       setNoCamera(true);
     } finally {
+      inputInFlight.current = false;
       setBusy(null);
     }
   }
 
   async function importFromLibrary(): Promise<void> {
-    if (busy !== null) return;
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      Alert.alert('Permission needed', 'Importing pages requires photo library access.');
-      return;
+    const documentId = store.activeDocument?.id;
+    if (documentId === undefined || inputInFlight.current) return;
+    inputInFlight.current = true;
+    setBusy('Opening photo library…');
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('Permission needed', 'Importing pages requires photo library access.');
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsMultipleSelection: true,
+        selectionLimit: 200,
+        quality: 1,
+        exif: false,
+      });
+      if (!result.canceled) queueOriginals(documentId, result.assets);
+    } catch (error) {
+      Alert.alert('Could not import pages', String(error));
+    } finally {
+      inputInFlight.current = false;
+      setBusy(null);
     }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsMultipleSelection: true,
-      selectionLimit: 200,
-      quality: 1, // we compress once ourselves, in processCapture
-      exif: false,
-    });
-    if (result.canceled) return;
-    await ingest(
-      result.assets.map((asset) => ({ uri: asset.uri, width: asset.width, height: asset.height })),
-    );
   }
 
   // ---- finish flow ------------------------------------------------------
   const draft = store.activeDocument;
-  const pageCount = draft?.pageIds.length ?? 0;
-  // Finish waits for processing: an import still running adds its pages to the
-  // active document, so finishing early would send the rest into the next one.
+  const draftPreviews = pendingPreviews.filter((page) => page.documentId === draft?.id);
+  const pageCount = (draft?.pageIds.length ?? 0) + draftPreviews.length;
   const canFinish = pageCount > 0 && busy === null;
   const [toastTitle, setToastTitle] = useState<string | null>(null);
   const [toastSub, setToastSub] = useState('');
@@ -166,19 +193,43 @@ export function CameraScreen({ navigation }: Props): React.JSX.Element {
     }, 2000);
   }
 
-  function finish(): void {
-    if (!canFinish) return;
-    const doc = store.finishActiveDocument();
-    if (!doc) return;
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-    const pages = doc.pageIds.length;
-    showToast(doc.name + ' saved', `${pages} page${pages === 1 ? '' : 's'}`);
-    setSaving(true);
-    Animated.sequence([
-      Animated.timing(morph, { toValue: 1, duration: 200, easing: Easing.out(Easing.ease), useNativeDriver: false }),
-      Animated.delay(500),
-      Animated.timing(morph, { toValue: 0, duration: 180, useNativeDriver: false }),
-    ]).start(() => setSaving(false));
+  function requestFinish(): void {
+    if (!canFinish || !draft || inputInFlight.current) return;
+    inputInFlight.current = true;
+    finishRequested.current = draft.id;
+    setBusy('Saving document…');
+  }
+
+  // Wait for the render that sees the last original committed to the store.
+  // Reading the store straight after the queue resolves could miss that page.
+  useEffect(() => {
+    const documentId = finishRequested.current;
+    if (documentId === null || pendingPreviews.some((page) => page.documentId === documentId)) return;
+    finishRequested.current = null;
+    finish(documentId);
+  });
+
+  function finish(documentId: string): void {
+    try {
+      const current = currentStore.current;
+      if (current.activeDocument?.id !== documentId) return;
+      const doc = current.finishActiveDocument();
+      if (!doc) return;
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      const pages = doc.pageIds.length;
+      showToast(doc.name + ' saved', `${pages} page${pages === 1 ? '' : 's'}`);
+      setSaving(true);
+      Animated.sequence([
+        Animated.timing(morph, { toValue: 1, duration: 200, easing: Easing.out(Easing.ease), useNativeDriver: false }),
+        Animated.delay(500),
+        Animated.timing(morph, { toValue: 0, duration: 180, useNativeDriver: false }),
+      ]).start(() => setSaving(false));
+    } catch (error) {
+      Alert.alert('Could not finish document', String(error));
+    } finally {
+      inputInFlight.current = false;
+      setBusy(null);
+    }
   }
 
   useEffect(
@@ -204,28 +255,22 @@ export function CameraScreen({ navigation }: Props): React.JSX.Element {
     () => (draft ? store.documentPages(draft.id) : []),
     [draft, draft?.pageIds, store],
   );
-  const lastShot = trayPages.length > 0 ? trayPages[trayPages.length - 1] : null;
+  const lastShotUri = draftPreviews.at(-1)?.uri ?? trayPages.at(-1)?.localUri;
 
   // ---- project sheet ----------------------------------------------------
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [sheetMode, setSheetMode] = useState<'list' | 'new' | 'type'>('list');
+  const [sheetMode, setSheetMode] = useState<'list' | 'new'>('list');
   const [newProjectName, setNewProjectName] = useState('');
-  const [newProjectType, setNewProjectType] = useState<DocumentType | null>(null);
   const [newProjectFocused, setNewProjectFocused] = useState(false);
-  // Set once the type picker has opened over the New Project sheet: coming
-  // back to the form must not raise the keyboard again.
-  const newProjectReopened = useRef(false);
 
   function openSheet(): void {
     setSheetMode('list');
     setNewProjectName('');
-    setNewProjectType(null);
-    newProjectReopened.current = false;
     setSheetOpen(true);
   }
 
   function createProjectAndClose(): void {
-    store.createProject(newProjectName, newProjectType);
+    store.createProject(newProjectName);
     setSheetOpen(false);
   }
 
@@ -262,7 +307,7 @@ export function CameraScreen({ navigation }: Props): React.JSX.Element {
   const projectName = store.activeProject?.name ?? 'Project';
   const docName = draft?.name ?? 'Document';
   const cameraLive = permission?.granted === true;
-  const shutterEnabled = cameraLive && ready && busy === null;
+  const shutterEnabled = cameraLive && ready && draft !== null && busy === null;
 
   const hint = busy;
   const showIdleHint = pageCount === 0 && toastTitle === null;
@@ -275,8 +320,9 @@ export function CameraScreen({ navigation }: Props): React.JSX.Element {
         : '';
 
   const previewPage = previewIndex !== null ? trayPages[previewIndex] : undefined;
-  const previewShowsOriginal =
-    previewOriginal && previewPage !== undefined && previewPage.original !== undefined;
+  const previewCanCompare = previewPage?.original !== undefined
+    && previewPage.original.blobHash !== previewPage.blobHash;
+  const previewShowsOriginal = previewOriginal && previewCanCompare;
 
   return (
     <View style={styles.container}>
@@ -286,6 +332,7 @@ export function CameraScreen({ navigation }: Props): React.JSX.Element {
         <CameraView
           ref={cameraRef}
           style={StyleSheet.absoluteFill}
+          pictureSize={Platform.OS === 'ios' ? IOS_PICTURE_SIZE : undefined}
           onCameraReady={() => setReady(true)}
           onMountError={() => setNoCamera(true)}
         />
@@ -293,8 +340,7 @@ export function CameraScreen({ navigation }: Props): React.JSX.Element {
         <View style={[StyleSheet.absoluteFill, styles.permissionPane]}>
           <Text style={styles.permissionTitle}>Your camera, your documents</Text>
           <Text style={styles.permissionBody}>
-            ChatScan photographs document pages and enhances them automatically on this phone.
-            Nothing is uploaded.
+            ChatScan photographs document pages and saves them on this phone.
           </Text>
           <PillButton
             label="Allow camera access"
@@ -310,6 +356,7 @@ export function CameraScreen({ navigation }: Props): React.JSX.Element {
           <Pressable
             style={({ pressed }) => [styles.pill, pressed ? styles.pressed : null]}
             onPress={openSheet}
+            disabled={busy !== null}
             accessibilityLabel={`Project: ${projectName}. Change project`}
             testID="project-chip"
           >
@@ -375,14 +422,15 @@ export function CameraScreen({ navigation }: Props): React.JSX.Element {
 
         {/* Page pill (tray collapsed). Its footprint is always reserved. */}
         <View style={styles.pillBlock}>
-          {lastShot !== null && !trayOpen && (
+          {lastShotUri !== undefined && !trayOpen && (
             <Pressable
               style={({ pressed }) => [styles.pagePill, pressed ? styles.pressed : null]}
               onPress={() => toggleTray(true)}
+              disabled={busy !== null || draftPreviews.length > 0}
               accessibilityLabel={`${pageCount} page${pageCount === 1 ? '' : 's'}. Review pages`}
               testID="page-pill"
             >
-              <Image source={{ uri: lastShot.localUri }} style={styles.pagePillThumb} />
+              <Image source={{ uri: lastShotUri }} style={styles.pagePillThumb} />
               <View style={styles.pagePillBadge}>
                 <Text style={styles.pagePillBadgeText}>{pageCount}</Text>
               </View>
@@ -425,7 +473,7 @@ export function CameraScreen({ navigation }: Props): React.JSX.Element {
               style={[round.base, !canFinish && styles.finishIdleBorder, { backgroundColor: finishBackground }]}
             >
               <Pressable
-                onPress={finish}
+                onPress={requestFinish}
                 disabled={!canFinish}
                 style={styles.finishPress}
                 accessibilityRole="button"
@@ -513,7 +561,8 @@ export function CameraScreen({ navigation }: Props): React.JSX.Element {
           <Pressable style={StyleSheet.absoluteFill} onPress={() => setPreviewIndex(null)} accessibilityLabel="Close preview" />
           <Pressable
             onPress={() => setPreviewOriginal((v) => !v)}
-            accessibilityLabel="Show original"
+            accessibilityLabel={previewCanCompare ? 'Compare original and enhanced page' : 'Page preview'}
+            disabled={!previewCanCompare}
             style={styles.previewPress}
           >
             <Image
@@ -524,11 +573,9 @@ export function CameraScreen({ navigation }: Props): React.JSX.Element {
           </Pressable>
           <Text style={styles.previewCaption}>
             Page {previewIndex + 1} of {trayPages.length}
-            {previewPage.original === undefined
-              ? ''
-              : previewShowsOriginal
-                ? ' · original — tap to compare'
-                : ' · tap to compare original'}
+            {previewCanCompare && (previewShowsOriginal
+              ? ' · original — tap to compare'
+              : ' · tap to compare original')}
           </Text>
           <Pressable
             style={({ pressed }) => [round.base, round.glass, styles.previewClose, { top: insets.top + space.sm }, pressed && styles.pressed]}
@@ -628,7 +675,7 @@ export function CameraScreen({ navigation }: Props): React.JSX.Element {
           onSubmitEditing={createProjectAndClose}
           returnKeyType="done"
           maxLength={60}
-          autoFocus={!newProjectReopened.current}
+          autoFocus
           selectionColor={colors.ink}
           cursorColor={colors.ink}
           accessibilityLabel="Project name"
@@ -637,38 +684,6 @@ export function CameraScreen({ navigation }: Props): React.JSX.Element {
         <Text style={styles.sheetHint}>
           Leave it blank and we’ll call it “Project {store.nextProjectSeq}”.
         </Text>
-        {/* Optional (§24): the type this project's documents start with. */}
-        <View style={styles.typeRow}>
-          <TypeRow
-            value={newProjectType}
-            onPress={() => {
-              // The keyboard would only take height from the picker.
-              Keyboard.dismiss();
-              newProjectReopened.current = true;
-              setSheetMode('type');
-            }}
-            testID="new-project-type"
-          />
-        </View>
-      </Sheet>
-
-      {/* Document type for the new project (§24). Choosing — or closing —
-          returns to the form above. */}
-      <Sheet
-        visible={sheetOpen && sheetMode === 'type'}
-        title="Document type"
-        subtitle="New documents in this project start with it. You can change any document later."
-        onClose={() => setSheetMode('new')}
-        testID="project-type-sheet"
-      >
-        <DocumentTypePicker
-          value={newProjectType}
-          onChange={(type) => {
-            setNewProjectType(type);
-            setSheetMode('new');
-          }}
-          testPrefix="project-type-option"
-        />
       </Sheet>
     </View>
   );
@@ -869,5 +884,4 @@ const styles = StyleSheet.create({
   },
   sheetInputFocused: { borderBottomWidth: 2, borderBottomColor: colors.ink, marginBottom: 19 },
   sheetHint: { ...text.footnote, color: colors.ink2, marginTop: space.sm },
-  typeRow: { marginTop: space.md },
 });

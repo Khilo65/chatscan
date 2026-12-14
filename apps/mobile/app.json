@@ -10,10 +10,22 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "app.chatscan.ios",
+      "entitlements": {
+        "com.apple.developer.icloud-container-identifiers": ["iCloud.app.chatscan.ios"],
+        "com.apple.developer.icloud-services": ["CloudDocuments"],
+        "com.apple.developer.ubiquity-container-identifiers": ["iCloud.app.chatscan.ios"]
+      },
       "infoPlist": {
         "UIFileSharingEnabled": true,
         "LSSupportsOpeningDocumentsInPlace": true,
-        "RCTAsyncStorageExcludeFromBackup": false
+        "RCTAsyncStorageExcludeFromBackup": false,
+        "NSUbiquitousContainers": {
+          "iCloud.app.chatscan.ios": {
+            "NSUbiquitousContainerIsDocumentScopePublic": true,
+            "NSUbiquitousContainerName": "ChatScan",
+            "NSUbiquitousContainerSupportedFolderLevels": "Any"
+          }
+        }
       }
     },
     "plugins": [
@@ -28,7 +40,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "ChatScan uses the camera to photograph document pages (pages are enhanced automatically)."
+          "cameraPermission": "ChatScan uses the camera to photograph document pages."
         }
       ],
       "expo-font"

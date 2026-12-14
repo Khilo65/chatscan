@@ -2,8 +2,7 @@
  * Local store: AsyncStorage — the smallest persistence that works. The
  * in-app structure is Projects → Documents → Pages
  * (docs/design/capture-flow.md) over the same storage primitives:
- * processed page JPEGs stay content-addressed on disk in
- * documents/pages/<blobHash>.jpg (originals in documents/pages/originals/);
+ * page JPEGs stay content-addressed on disk in documents/pages/;
  * this store tracks only manifest-shaped metadata.
  *
  * Schema v2 (key `@chatscan/capture-store/v2`, bumped from v1): projects,
@@ -34,18 +33,20 @@ import {
   useState,
 } from 'react';
 import type { ReactNode } from 'react';
-import { mirrorSyncFolder } from './sync';
+import { mirrorSyncFolder, type ICloudSyncStatus } from './sync';
+import { AppState } from 'react-native';
 import { isDocumentType } from './documentTypes';
-import type { CaptureSession, DocumentType, StoredDocument, StoredPage, StoredProject } from '../types';
+import type { CaptureSession, StoredDocument, StoredPage, StoredProject } from '../types';
 
 const STORAGE_KEY = '@chatscan/capture-store/v2';
 const LEGACY_V1_KEY = '@chatscan/capture-store/v1';
 
 interface StoreState {
   onboardingDone: boolean;
+  syncToICloud: boolean;
   projects: StoredProject[];
   documents: StoredDocument[];
-  /** Content-addressed pages, keyed by blobHash (enhanced-variant address). */
+  /** Content-addressed pages, keyed by the primary JPEG's blobHash. */
   pages: Record<string, StoredPage>;
   /** Project the camera currently has active. */
   activeProjectId: string | null;
@@ -87,6 +88,7 @@ function newSession(): CaptureSession {
 function initialState(): StoreState {
   return {
     onboardingDone: false,
+    syncToICloud: false,
     projects: [],
     documents: [],
     pages: {},
@@ -180,21 +182,23 @@ export interface StoreApi extends StoreState {
   loadFailed: boolean;
   /** Reads the persisted store again, after `loadFailed`. */
   retryLoad(): void;
+  iCloudSyncStatus: ICloudSyncStatus;
+  setSyncToICloud(enabled: boolean): void;
+  retryICloudSync(): void;
   /** Conveniences for the active camera context. */
   activeProject: StoredProject | null;
   activeDocument: StoredDocument | null;
   /**
    * Creates the project (blank → "Project N"), activates it, ensures draft.
-   * `documentType` is the type its new documents start with; none when omitted.
    */
-  completeOnboarding(name: string, documentType?: DocumentType | null): void;
-  createProject(name: string | null, documentType?: DocumentType | null): StoredProject;
+  completeOnboarding(name: string): void;
+  createProject(name: string | null): StoredProject;
   /** Activates a project, creating its draft document if it has none. */
   setActiveProject(projectId: string): void;
   /** Ensures active project + draft exist (mount-time self-heal). */
   ensureActiveSetup(): void;
   /** Appends pages to the active draft document. */
-  addPages(pages: StoredPage[]): void;
+  addPages(pages: StoredPage[], documentId?: string): void;
   /** Removes one page from the active draft. */
   removePage(blobHash: string): void;
   /** Reorders one page within the active draft (delta -1 | 1). */
@@ -209,14 +213,6 @@ export interface StoreApi extends StoreState {
   renameDocument(documentId: string, name: string): void;
   /** Mark or unmark one of a document's pages as a cover page. */
   setCoverPage(documentId: string, blobHash: string, marked: boolean): void;
-  /** Give a document its type, or none: `null` clears it. */
-  setDocumentType(documentId: string, type: DocumentType | null): void;
-  /**
-   * The type a project's new documents start with (`null`: none). The
-   * project's still-empty draft — the next document to be scanned — takes it
-   * too; documents with pages keep theirs.
-   */
-  setProjectDocumentType(projectId: string, type: DocumentType | null): void;
   /** "Scan more pages": flip a finished document back to draft + activate. */
   reopenDocumentAsDraft(documentId: string): void;
   /** Pages of a document in manifest order. */
@@ -232,13 +228,14 @@ export interface StoreApi extends StoreState {
  */
 function readDocument(document: StoredDocument): StoredDocument {
   const withCovers = document.coverPageIds === undefined ? { ...document, coverPageIds: [] } : document;
-  return withCovers.type !== undefined && !isDocumentType(withCovers.type) ? { ...withCovers, type: undefined } : withCovers;
-}
-
-function readProject(project: StoredProject): StoredProject {
-  return project.documentType !== undefined && !isDocumentType(project.documentType)
-    ? { ...project, documentType: undefined }
-    : project;
+  // Old projects pre-filled their empty drafts. Preserve labels on existing scans.
+  if (
+    withCovers.type !== undefined &&
+    (!isDocumentType(withCovers.type) || (withCovers.status === 'draft' && withCovers.pageIds.length === 0))
+  ) {
+    return { ...withCovers, type: undefined };
+  }
+  return withCovers;
 }
 
 function draftName(seq: number): string {
@@ -273,7 +270,6 @@ function ensureDraft(state: StoreState, projectId: string): { state: StoreState;
     return { state: { ...state, documents }, draftId: emptyFinished.id };
   }
   const seq = state.nextDocumentSeq;
-  const projectType = state.projects.find((p) => p.id === projectId)?.documentType;
   const draft: StoredDocument = {
     id: documentIdFor(seq),
     // The default name counts within the project, so a new project starts at
@@ -284,8 +280,6 @@ function ensureDraft(state: StoreState, projectId: string): { state: StoreState;
     createdAt: new Date().toISOString(),
     pageIds: [],
     coverPageIds: [],
-    // A document starts as its project's type; changeable on the document.
-    ...(projectType !== undefined ? { type: projectType } : {}),
   };
   return {
     state: {
@@ -306,6 +300,9 @@ export function CaptureStoreProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<StoreState>(initialState);
   const [hydrated, setHydrated] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [iCloudSyncStatus, setICloudSyncStatus] = useState<ICloudSyncStatus>('waiting');
+  const [syncAttempt, setSyncAttempt] = useState(0);
+  const retryICloudSync = useCallback(() => setSyncAttempt((attempt) => attempt + 1), []);
   // True only once a load has succeeded — the gate for both write paths.
   const loadedRef = useRef(false);
   // Set by a failed load and never cleared in this session: after a failed
@@ -328,7 +325,8 @@ export function CaptureStoreProvider({ children }: { children: ReactNode }) {
         const fallback = initialState();
         setState({
           onboardingDone: parsed.onboardingDone ?? false,
-          projects: parsed.projects.map(readProject),
+          syncToICloud: parsed.syncToICloud === true,
+          projects: parsed.projects,
           documents: parsed.documents.map(readDocument),
           pages: parsed.pages ?? {},
           activeProjectId: parsed.activeProjectId ?? null,
@@ -395,10 +393,22 @@ export function CaptureStoreProvider({ children }: { children: ReactNode }) {
   // includes pruning, so it never runs over a store that failed to load.
   useEffect(() => {
     if (!hydrated || loadFailed) return;
-    mirrorSyncFolder(state).catch((err: unknown) => {
+    mirrorSyncFolder({
+      state,
+      syncToICloud: state.syncToICloud,
+      reportICloudStatus: setICloudSyncStatus,
+    }).catch((err: unknown) => {
       console.warn('[store] failed to mirror the capture store into the synced folder:', err);
     });
-  }, [state, hydrated, loadFailed]);
+  }, [state, hydrated, loadFailed, syncAttempt]);
+
+  useEffect(() => {
+    if (!state.syncToICloud) return;
+    const listener = AppState.addEventListener('change', (status) => {
+      if (status === 'active') retryICloudSync();
+    });
+    return () => listener.remove();
+  }, [retryICloudSync, state.syncToICloud]);
 
   const api = useMemo<StoreApi>(() => {
     const activeProject =
@@ -411,7 +421,6 @@ export function CaptureStoreProvider({ children }: { children: ReactNode }) {
     function createProjectAndActivate(
       s: StoreState,
       name: string | null,
-      documentType: DocumentType | null,
     ): {
       state: StoreState;
       project: StoredProject;
@@ -423,7 +432,6 @@ export function CaptureStoreProvider({ children }: { children: ReactNode }) {
         name: trimmed.length > 0 ? trimmed : `Project ${seq}`,
         createdAt: new Date().toISOString(),
         documentIds: [],
-        ...(documentType !== null ? { documentType } : {}),
       };
       let next: StoreState = {
         ...s,
@@ -443,13 +451,19 @@ export function CaptureStoreProvider({ children }: { children: ReactNode }) {
       activeProject,
       activeDocument,
       retryLoad: () => void load(),
-      completeOnboarding: (name, documentType = null) =>
+      iCloudSyncStatus,
+      setSyncToICloud: (enabled) => {
+        setICloudSyncStatus(enabled ? 'syncing' : 'waiting');
+        setState((s) => ({ ...s, syncToICloud: enabled }));
+      },
+      retryICloudSync,
+      completeOnboarding: (name) =>
         setState((s) => {
-          const created = createProjectAndActivate(s, name, documentType);
-          return { ...created.state, onboardingDone: true };
+          const created = createProjectAndActivate(s, name);
+          return { ...created.state, onboardingDone: true, syncToICloud: true };
         }),
-      createProject: (name, documentType = null) => {
-        const created = createProjectAndActivate(state, name, documentType);
+      createProject: (name) => {
+        const created = createProjectAndActivate(state, name);
         setState(created.state);
         return created.project;
       },
@@ -464,23 +478,24 @@ export function CaptureStoreProvider({ children }: { children: ReactNode }) {
           const withProject =
             s.projects.length > 0
               ? { ...s, activeProjectId: s.projects[0].id }
-              : createProjectAndActivate(s, null, null).state;
+              : createProjectAndActivate(s, null).state;
           const ensured = ensureDraft(withProject, withProject.activeProjectId!);
           return { ...ensured.state, activeDocumentId: ensured.draftId };
         }),
-      addPages: (newPages) =>
+      addPages: (newPages, documentId) =>
         setState((s) => {
-          if (!s.activeDocumentId) return s;
-          const doc = s.documents.find((d) => d.id === s.activeDocumentId);
+          const targetId = documentId ?? s.activeDocumentId;
+          const doc = s.documents.find((d) => d.id === targetId);
           if (!doc || doc.status !== 'draft') return s;
           // Blobs are content-addressed and shared (the map is a cache);
           // membership lives in the document's pageIds — an identical
           // capture belongs in this document too.
           const pages = { ...s.pages };
-          for (const page of newPages) pages[page.blobHash] = page;
-          const appended = newPages
-            .map((p) => p.blobHash)
-            .filter((h) => !doc.pageIds.includes(h));
+          for (const page of newPages) {
+            pages[page.blobHash] ??= page;
+          }
+          const appended = [...new Set(newPages.map((page) => page.blobHash))]
+            .filter((hash) => !doc.pageIds.includes(hash));
           return {
             ...s,
             pages,
@@ -521,18 +536,18 @@ export function CaptureStoreProvider({ children }: { children: ReactNode }) {
         if (!state.activeDocumentId) return null;
         const doc = state.documents.find((d) => d.id === state.activeDocumentId);
         if (!doc || doc.status !== 'draft' || doc.pageIds.length === 0) return null;
-        let next: StoreState = {
+        const finished: StoredDocument = {
+          ...doc,
+          status: 'finished',
+          finishedAt: new Date().toISOString(),
+        };
+        const next: StoreState = {
           ...state,
-          documents: state.documents.map((d) =>
-            d.id === doc.id
-              ? { ...d, status: 'finished' as const, finishedAt: new Date().toISOString() }
-              : d,
-          ),
+          documents: state.documents.map((d) => d.id === doc.id ? finished : d),
         };
         const ensured = ensureDraft(next, doc.projectId);
-        next = { ...ensured.state, activeDocumentId: ensured.draftId };
-        setState(next);
-        return { ...doc, status: 'finished', finishedAt: new Date().toISOString() };
+        setState({ ...ensured.state, activeDocumentId: ensured.draftId });
+        return finished;
       },
       renameDocument: (documentId, name) =>
         setState((s) => {
@@ -553,37 +568,6 @@ export function CaptureStoreProvider({ children }: { children: ReactNode }) {
               ? [...new Set([...markedHashes, blobHash])]
               : markedHashes.filter((hash) => hash !== blobHash);
             return { ...d, coverPageIds };
-          }),
-        })),
-      setDocumentType: (documentId, type) =>
-        setState((s) => ({
-          ...s,
-          documents: s.documents.map((d) => {
-            if (d.id !== documentId) return d;
-            const next: StoredDocument = { ...d };
-            if (type === null) delete next.type;
-            else next.type = type;
-            return next;
-          }),
-        })),
-      setProjectDocumentType: (projectId, type) =>
-        setState((s) => ({
-          ...s,
-          projects: s.projects.map((p) => {
-            if (p.id !== projectId) return p;
-            const next: StoredProject = { ...p };
-            if (type === null) delete next.documentType;
-            else next.documentType = type;
-            return next;
-          }),
-          documents: s.documents.map((d) => {
-            // The project's still-empty draft is its next document: it takes
-            // the type now. Anything with pages keeps what it has.
-            if (d.projectId !== projectId || d.status !== 'draft' || d.pageIds.length > 0) return d;
-            const next: StoredDocument = { ...d };
-            if (type === null) delete next.type;
-            else next.type = type;
-            return next;
           }),
         })),
       reopenDocumentAsDraft: (documentId) =>
@@ -614,7 +598,7 @@ export function CaptureStoreProvider({ children }: { children: ReactNode }) {
           setState({ ...initialState(), storeId: state.storeId });
         })(),
     };
-  }, [state, hydrated, loadFailed, load]);
+  }, [state, hydrated, loadFailed, load, iCloudSyncStatus, retryICloudSync]);
 
   return <StoreContext.Provider value={api}>{children}</StoreContext.Provider>;
 }

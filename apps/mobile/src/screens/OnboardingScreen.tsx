@@ -1,8 +1,7 @@
 /**
  * Onboarding (docs/design/capture-flow.md S1 + Part B §11): first launch
  * only — three lightweight cards; card 3 collects the first project's name
- * (blank auto-names "Project 1") and, optionally, the type its documents
- * start with (§24), and [Start scanning] lands in the camera with that project
+ * (blank auto-names "Project 1"). [Start scanning] lands in the camera with that project
  * active. The flag persists in the store, so this screen never shows again.
  * Copy discipline: document-language only.
  *
@@ -23,13 +22,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { PillButton } from '../components/Button';
-import { DocumentTypePicker } from '../components/DocumentTypePicker';
 import { Icon } from '../components/Icon';
-import { Sheet } from '../components/Sheet';
-import { TypeRow } from '../components/TypeRow';
 import { useCaptureStore } from '../lib/store';
 import { colors, margin, shadow, space, text } from '../theme';
-import type { DocumentType } from '../types';
 
 interface Props {
   /**
@@ -90,17 +85,12 @@ function CardPage({
   width,
   projectName,
   setProjectName,
-  documentType,
-  pickType,
 }: {
   index: number;
   /** One screen wide, so each card pages exactly. */
   width: number;
   projectName: string;
   setProjectName: (name: string) => void;
-  /** The type the first project's documents start with; null = none yet. */
-  documentType: DocumentType | null;
-  pickType: () => void;
 }): React.JSX.Element {
   const card = CARDS[index];
   const [focused, setFocused] = useState(false);
@@ -136,10 +126,10 @@ function CardPage({
               testID="first-project-input"
             />
             <Text style={styles.fieldHint}>Leave it blank and we’ll call it “Project 1”.</Text>
-            {/* Optional (§24): the type this project's documents start with. */}
-            <View style={styles.typeRow}>
-              <TypeRow value={documentType} onPress={pickType} testID="first-project-type" />
-            </View>
+            <Text style={styles.syncHint}>
+              Finished scans sync to your iCloud Drive when available so Codex can find them on your Mac.
+              You can turn sync off in Connect your AI.
+            </Text>
           </>
         )}
       </View>
@@ -152,8 +142,6 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
   const store = useCaptureStore();
   const [index, setIndex] = useState(0);
   const [projectName, setProjectName] = useState('');
-  const [documentType, setDocumentType] = useState<DocumentType | null>(null);
-  const [typeOpen, setTypeOpen] = useState(false);
   const listRef = useRef<FlatList<number>>(null);
   const width = Dimensions.get('window').width;
 
@@ -165,15 +153,9 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
   }
 
   function startScanning(): void {
-    store.completeOnboarding(projectName, documentType);
+    store.completeOnboarding(projectName);
     // The camera is the app's home from here on.
     navigation.reset({ index: 0, routes: [{ name: 'Camera' }] });
-  }
-
-  function pickType(): void {
-    // The keyboard would only take height from the picker.
-    Keyboard.dismiss();
-    setTypeOpen(true);
   }
 
   const last = index === 2;
@@ -202,8 +184,6 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
               width={width}
               projectName={projectName}
               setProjectName={setProjectName}
-              documentType={documentType}
-              pickType={pickType}
             />
           )}
         />
@@ -222,25 +202,6 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
           </View>
         </View>
       </SafeAreaView>
-
-      {/* Document type (§24): last, so it covers the whole screen. Choosing
-          closes it; the row on card 3 shows the choice. */}
-      <Sheet
-        visible={typeOpen}
-        title="Document type"
-        subtitle="New documents in this project start with it. You can change any document later."
-        onClose={() => setTypeOpen(false)}
-        testID="first-project-type-sheet"
-      >
-        <DocumentTypePicker
-          value={documentType}
-          onChange={(type) => {
-            setDocumentType(type);
-            setTypeOpen(false);
-          }}
-          testPrefix="first-project-type-option"
-        />
-      </Sheet>
     </KeyboardAvoidingView>
   );
 }
@@ -271,7 +232,7 @@ const styles = StyleSheet.create({
   },
   fieldFocused: { borderBottomWidth: 2, borderBottomColor: colors.ink, marginBottom: space.md - 1 },
   fieldHint: { ...text.footnote, color: colors.ink2 },
-  typeRow: { marginTop: space.xl - space.sm },
+  syncHint: { ...text.footnote, color: colors.ink2, marginTop: space.md },
 
   // ---- illustration -----------------------------------------------------
   stack: { width: 236, height: 232, alignItems: 'center', justifyContent: 'center' },

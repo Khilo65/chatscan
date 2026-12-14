@@ -14,13 +14,17 @@ import type { CaptureManifest } from '@chatscan/schema';
 
 export type { CaptureManifest };
 
-/**
- * The broad kinds of document a user can give. A project has a default
- * its new documents start with; any document's can be changed. It travels in
- * the manifest as the additive `documentType`, so the user's AI knows what it
- * is reading.
- */
-export const DOCUMENT_TYPES = ['exam', 'essay', 'assignment', 'notes', 'form', 'paperwork'] as const;
+/** Legacy labels retained on saved documents and in their manifests. */
+export const DOCUMENT_TYPES = [
+  'general',
+  'archival',
+  'notes',
+  'form',
+  'paperwork',
+  'exam',
+  'essay',
+  'assignment',
+] as const;
 export type DocumentType = (typeof DOCUMENT_TYPES)[number];
 
 /**
@@ -29,23 +33,18 @@ export type DocumentType = (typeof DOCUMENT_TYPES)[number];
  * deduped by construction.
  */
 export interface StoredPage {
-  /**
-   * sha256 (lowercase hex) of the ENHANCED JPEG bytes — the manifest's
-   * content address. The manifest references the enhanced variant.
-   */
+  /** sha256 (lowercase hex) of the page JPEG bytes referenced by the manifest. */
   blobHash: string;
   mime: string;
   width: number;
   height: number;
-  /** file:// URI of the app-private copy (documents/pages/<blobHash>.jpg). */
+  /** file:// URI of the app-private JPEG. */
   localUri: string;
   /** ISO-8601 capture/processing time. */
   addedAt: string;
   /**
-   * The retained untouched capture: same downscale + EXIF strip,
-   * NO enhancement — documents/pages/originals/<blobHash>.jpg. Optional
-   * because pages stored by earlier versions (and the enhancement-failure fallback)
-   * have no separate original.
+   * Retained color JPEG for a page that also has an enhanced copy. Some older
+   * drafts point here even when the primary JPEG is already the original.
    */
   original?: StoredPageOriginal;
 }
@@ -67,12 +66,6 @@ export interface StoredProject {
   createdAt: string;
   /** Document ids in the order the user cares about (oldest first). */
   documentIds: string[];
-  /**
-   * The type the project's NEW documents start with; absent when the
-   * user gave none. Changing it never touches documents that already have
-   * pages.
-   */
-  documentType?: DocumentType;
 }
 
 /**
@@ -106,8 +99,7 @@ export interface StoredDocument {
    */
   coverPageIds?: string[];
   /**
-   * The document's type — the project's default when it was created,
-   * changeable on the document. Absent when it has none.
+   * The label saved by older versions, if present.
    */
   type?: DocumentType;
 }

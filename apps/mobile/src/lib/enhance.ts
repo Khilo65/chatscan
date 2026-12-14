@@ -1,17 +1,12 @@
 /**
- * On-device enhancement chain: the automatic pass applied to
- * EVERY captured page at capture time — "make handwriting as legible as
- * possible for the model, automatically, on the phone" — while staying
- * CONSERVATIVE: pencil strokes must survive, so there is no binarization or
- * thresholding anywhere in this file. Every op is a continuous, clamped map.
+ * On-device enhancement chain used by the synthetic development fixture.
+ * To preserve pencil strokes, every operation is continuous and clamped.
  *
  * Why a pure-JS pixel pass: expo-image-manipulator (58.x) has resize/rotate/
  * flip/crop/extend only — no color/contrast ops. Its ImageRef exposes no
  * pixel buffer either. So we decode the downscaled JPEG with jpeg-js (pure
  * JS, zero native code → runs in Expo Go and in Node) and run the chain over
- * the RGBA Uint8Array. At ≤1600px longest edge (~2 MP) this is a few hundred
- * ms for one page — acceptable at capture time (the smallest mechanism
- * that works).
+ * the RGBA Uint8Array.
  *
  * Chain, in order (each step's parameters are clamped so it can never crush
  * the image — over-processing is the worse failure):

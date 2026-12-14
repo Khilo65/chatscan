@@ -9,14 +9,12 @@
  *   - the collage / name → the camera with that project active (the home
  *     screen — scanning is what a project is for);
  *   - the small chevron → a sheet listing the project's documents, which is
- *     how a document is opened (rename / share / scan more live there), and
- *     where the project's default document type is changed (§24).
+ *     how a document is opened (rename / share / scan more live there).
  */
 import { StatusBar } from 'expo-status-bar';
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Image,
-  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -28,24 +26,17 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { BackButton, PillButton, TextButton } from '../components/Button';
-import { DocumentTypePicker } from '../components/DocumentTypePicker';
 import { Icon } from '../components/Icon';
-import { ListRow } from '../components/ListRow';
 import { Sheet, SheetSeparator } from '../components/Sheet';
-import { TypeRow } from '../components/TypeRow';
-import { documentTypeLabel } from '../lib/documentTypes';
 import { countedDocuments, useCaptureStore } from '../lib/store';
 import { colors, margin, radius, round, space, text } from '../theme';
 import type { RootStackParamList } from '../App';
-import type { DocumentType, StoredDocument, StoredProject } from '../types';
+import type { StoredDocument, StoredProject } from '../types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Projects'>;
 
 const COLLAGE_SLOTS = 4;
 const GRID_GAP = space.lg;
-
-/** Which form the document-type sheet is open for (null: closed). */
-type TypeSheetFor = 'newProject' | 'projectDefault';
 
 export function ProjectsScreen({ navigation }: Props): React.JSX.Element {
   const store = useCaptureStore();
@@ -54,12 +45,7 @@ export function ProjectsScreen({ navigation }: Props): React.JSX.Element {
   const [docsProjectId, setDocsProjectId] = useState<string | null>(null);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [newProjectName, setNewProjectName] = useState('');
-  const [newProjectType, setNewProjectType] = useState<DocumentType | null>(null);
   const [newProjectFocused, setNewProjectFocused] = useState(false);
-  const [typeSheetFor, setTypeSheetFor] = useState<TypeSheetFor | null>(null);
-  // Set once the type picker has opened over the New Project sheet: coming
-  // back to the form must not raise the keyboard again.
-  const newProjectReopened = useRef(false);
 
   const cardWidth = Math.floor((windowWidth - 2 * margin - GRID_GAP) / 2);
 
@@ -74,18 +60,15 @@ export function ProjectsScreen({ navigation }: Props): React.JSX.Element {
   }
 
   function createProject(): void {
-    const project = store.createProject(newProjectName, newProjectType);
+    const project = store.createProject(newProjectName);
     setNewProjectOpen(false);
     setNewProjectName('');
-    setNewProjectType(null);
     openProject(project.id);
   }
 
   /** The New Project form fresh: blank name, no type, keyboard on the name. */
   function openNewProject(): void {
     setNewProjectName('');
-    setNewProjectType(null);
-    newProjectReopened.current = false;
     setNewProjectOpen(true);
   }
 
@@ -221,9 +204,9 @@ export function ProjectsScreen({ navigation }: Props): React.JSX.Element {
         {projectCount === 0 && <Text style={styles.empty}>No projects yet.</Text>}
       </ScrollView>
 
-      {/* A project's documents, and the type its new documents start with */}
+      {/* A project's documents */}
       <Sheet
-        visible={docsProject !== undefined && typeSheetFor === null}
+        visible={docsProject !== undefined}
         title={docsProject?.name ?? ''}
         subtitle={`${docsProjectDocuments.length} document${docsProjectDocuments.length === 1 ? '' : 's'}`}
         onClose={() => setDocsProjectId(null)}
@@ -279,25 +262,11 @@ export function ProjectsScreen({ navigation }: Props): React.JSX.Element {
             </View>
           );
         })}
-        {/* The project's default document type (§24) */}
-        {docsProject !== undefined && (
-          <View style={styles.defaultTypeRow}>
-            {docsProjectDocuments.length > 0 && <SheetSeparator inset={0} />}
-            <ListRow
-              icon="pricetag-outline"
-              label="Default type"
-              meta={documentTypeLabel(docsProject.documentType)}
-              onPress={() => setTypeSheetFor('projectDefault')}
-              last
-              testID={`project-default-type-${docsProject.id}`}
-            />
-          </View>
-        )}
       </Sheet>
 
       {/* New project */}
       <Sheet
-        visible={newProjectOpen && typeSheetFor === null}
+        visible={newProjectOpen}
         title="New Project"
         onClose={() => setNewProjectOpen(false)}
         testID="new-project-sheet"
@@ -325,7 +294,7 @@ export function ProjectsScreen({ navigation }: Props): React.JSX.Element {
           onSubmitEditing={createProject}
           returnKeyType="done"
           maxLength={60}
-          autoFocus={!newProjectReopened.current}
+          autoFocus
           selectionColor={colors.ink}
           cursorColor={colors.ink}
           accessibilityLabel="Project name"
@@ -334,46 +303,6 @@ export function ProjectsScreen({ navigation }: Props): React.JSX.Element {
         <Text style={styles.sheetHint}>
           Leave it blank and we’ll call it “Project {store.nextProjectSeq}”.
         </Text>
-        {/* Optional (§24): the type this project's documents start with. */}
-        <View style={styles.typeRow}>
-          <TypeRow
-            value={newProjectType}
-            onPress={() => {
-              // The keyboard would only take height from the picker.
-              Keyboard.dismiss();
-              newProjectReopened.current = true;
-              setTypeSheetFor('newProject');
-            }}
-            testID="new-project-type"
-          />
-        </View>
-      </Sheet>
-
-      {/* Document type (§24): for the New Project form or a project's
-          default. Choosing — or closing — returns to the sheet it came from. */}
-      <Sheet
-        visible={typeSheetFor !== null}
-        title="Document type"
-        subtitle="New documents in this project start with it. You can change any document later."
-        onClose={() => setTypeSheetFor(null)}
-        testID="type-sheet"
-      >
-        <DocumentTypePicker
-          value={
-            typeSheetFor === 'projectDefault' ? (docsProject?.documentType ?? null) : newProjectType
-          }
-          onChange={(type) => {
-            if (typeSheetFor === 'projectDefault' && docsProject !== undefined) {
-              store.setProjectDocumentType(docsProject.id, type);
-            } else {
-              setNewProjectType(type);
-            }
-            setTypeSheetFor(null);
-          }}
-          testPrefix={
-            typeSheetFor === 'projectDefault' ? 'default-type-option' : 'project-type-option'
-          }
-        />
       </Sheet>
     </View>
   );
@@ -442,7 +371,5 @@ const styles = StyleSheet.create({
   },
   nameFieldFocused: { borderBottomWidth: 2, borderBottomColor: colors.ink },
   sheetHint: { ...text.footnote, color: colors.ink2, marginTop: space.sm },
-  typeRow: { marginTop: space.md },
   cancelRow: { alignItems: 'center' },
-  defaultTypeRow: { marginTop: space.md },
 });

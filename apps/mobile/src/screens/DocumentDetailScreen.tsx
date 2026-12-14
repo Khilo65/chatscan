@@ -4,16 +4,14 @@
  * White screen, no native header. Top to bottom: back control · large title
  * (the document's name) · "Project · N pages" · Enhanced | Original switch ·
  * the page grid · [Scan more pages] (the one main action) · a short list of
- * secondary actions (Rename, Share, Cover page, Type, Connect your AI — Part C
- * §18–§19 and Part E §24 for the last three).
+ * secondary actions (Rename, Share, Cover page, Connect your AI).
  *
  * Nothing developer-facing appears here: the storage id, the manifest
  * validity badge and the manifest JSON moved to the debug screen
  * (`debug/document/:id`, §15).
  *
- * Share sends the document itself — its enhanced pages as one PDF (the share
- * API takes a single file). If the PDF cannot be built, the first page image
- * is shared rather than nothing.
+ * Share sends the selected page variant as one PDF. If the PDF cannot be
+ * built, it shares the first page image.
  */
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
@@ -23,7 +21,6 @@ import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, useWi
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { BackButton, PillButton, TextButton } from '../components/Button';
-import { DocumentTypePicker } from '../components/DocumentTypePicker';
 import { Icon } from '../components/Icon';
 import { ListRow, listGroup } from '../components/ListRow';
 import { SegmentedControl } from '../components/SegmentedControl';
@@ -34,6 +31,7 @@ import { buildPdf, pdfFileName, type PdfPage } from '../lib/pdf';
 import { useCaptureStore } from '../lib/store';
 import { colors, margin, radius, space, text, white } from '../theme';
 import type { RootStackParamList } from '../App';
+import type { StoredPage } from '../types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'DocumentDetail'>;
 type PageVariant = 'enhanced' | 'original';
@@ -62,7 +60,6 @@ export function DocumentDetailScreen({ navigation, route }: Props): React.JSX.El
   const [renameDraft, setRenameDraft] = useState('');
   const [renameFocused, setRenameFocused] = useState(false);
   const [coverOpen, setCoverOpen] = useState(false);
-  const [typeOpen, setTypeOpen] = useState(false);
 
   // Opened by deep link there is nothing to go back to — the camera is home.
   function goBack(): void {
@@ -113,18 +110,22 @@ export function DocumentDetailScreen({ navigation, route }: Props): React.JSX.El
     navigation.navigate('Camera');
   }
 
+  function pageUri(page: StoredPage): string {
+    return variant === 'original' ? (page.original?.localUri ?? page.localUri) : page.localUri;
+  }
+
   async function share(): Promise<void> {
     const firstPage = pages[0];
     if (firstPage === undefined) return;
     try {
       const pdfPages: PdfPage[] = [];
       for (const page of pages) {
-        pdfPages.push({ jpeg: await new File(page.localUri).bytes(), width: page.width, height: page.height });
+        pdfPages.push({ jpeg: await new File(pageUri(page)).bytes(), width: page.width, height: page.height });
       }
       const dir = new Directory(Paths.cache, 'exports');
       if (!dir.exists) dir.create({ intermediates: true });
       const file = new File(dir, pdfFileName(doc.name, doc.id));
-      file.write(buildPdf(pdfPages));
+      await file.write(buildPdf(pdfPages));
       if (!(await Sharing.isAvailableAsync())) {
         Alert.alert('Sharing unavailable', `The PDF was saved to ${file.uri}.`);
         return;
@@ -134,7 +135,7 @@ export function DocumentDetailScreen({ navigation, route }: Props): React.JSX.El
       // Preferred form failed (e.g. a page file could not be read): offer the
       // first page image instead of nothing.
       try {
-        await Sharing.shareAsync(firstPage.localUri, { mimeType: 'image/jpeg', dialogTitle: doc.name });
+        await Sharing.shareAsync(pageUri(firstPage), { mimeType: 'image/jpeg', dialogTitle: doc.name });
       } catch {
         Alert.alert('Could not share', String(err));
       }
@@ -167,35 +168,35 @@ export function DocumentDetailScreen({ navigation, route }: Props): React.JSX.El
         <Text style={styles.subtitle}>
           {project?.name ?? 'Project'}
           {pages.length > 0 ? ` · ${pages.length} ${pageWord}` : ''}
+          {doc.type !== undefined ? ` · ${documentTypeLabel(doc.type)}` : ''}
           {inProgress ? ' · in progress' : ''}
         </Text>
 
         {pages.length > 0 ? (
           <>
-            <View style={styles.switchRow}>
-              <SegmentedControl
-                segments={VARIANTS}
-                value={variant}
-                onChange={setVariant}
-                testID="page-variant"
-              />
-            </View>
+            {pages.some((page) => page.original !== undefined && page.original.blobHash !== page.blobHash) && (
+              <View style={styles.switchRow}>
+                <SegmentedControl
+                  segments={VARIANTS}
+                  value={variant}
+                  onChange={setVariant}
+                  testID="page-variant"
+                />
+              </View>
+            )}
             <View style={styles.grid} testID="page-grid">
-              {pages.map((page, i) => {
-                const showOriginal = variant === 'original' && page.original !== undefined;
-                return (
-                  <View key={page.blobHash} style={[styles.cell, { width: cellWidth, height: Math.round((cellWidth * 4) / 3) }]}>
-                    <Image
-                      source={{ uri: showOriginal ? (page.original?.localUri ?? page.localUri) : page.localUri }}
-                      style={styles.cellImage}
-                      resizeMode="cover"
-                    />
-                    <View style={styles.cellBadge}>
-                      <Text style={styles.cellBadgeText}>{i + 1}</Text>
-                    </View>
+              {pages.map((page, i) => (
+                <View key={page.blobHash} style={[styles.cell, { width: cellWidth, height: Math.round((cellWidth * 4) / 3) }]}>
+                  <Image
+                    source={{ uri: pageUri(page) }}
+                    style={styles.cellImage}
+                    resizeMode="cover"
+                  />
+                  <View style={styles.cellBadge}>
+                    <Text style={styles.cellBadgeText}>{i + 1}</Text>
                   </View>
-                );
-              })}
+                </View>
+              ))}
             </View>
           </>
         ) : (
@@ -235,13 +236,6 @@ export function DocumentDetailScreen({ navigation, route }: Props): React.JSX.El
             onPress={() => setCoverOpen(true)}
             disabled={pages.length === 0}
             testID="cover-page"
-          />
-          <ListRow
-            icon="pricetag-outline"
-            label="Type"
-            meta={documentTypeLabel(doc.type)}
-            onPress={() => setTypeOpen(true)}
-            testID="document-type"
           />
           <ListRow
             icon="sparkles-outline"
@@ -320,24 +314,6 @@ export function DocumentDetailScreen({ navigation, route }: Props): React.JSX.El
             );
           })}
         </View>
-      </Sheet>
-
-      {/* Document type (§24): tap a row to choose; that also closes. */}
-      <Sheet
-        visible={typeOpen}
-        title="Document type"
-        subtitle="Tells your AI what it is reading."
-        onClose={() => setTypeOpen(false)}
-        testID="type-sheet"
-      >
-        <DocumentTypePicker
-          value={doc.type ?? null}
-          onChange={(type) => {
-            store.setDocumentType(doc.id, type);
-            setTypeOpen(false);
-          }}
-          testPrefix="type-option"
-        />
       </Sheet>
     </View>
   );

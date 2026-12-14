@@ -40,6 +40,7 @@
  * went wrong and the caller logs it.
  */
 import { CaptureManifest } from '@chatscan/schema';
+import { requireOptionalNativeModule } from 'expo';
 import { Directory, File, Paths } from 'expo-file-system';
 import type { CaptureSession, StoredDocument, StoredPage, StoredProject } from '../types';
 import { syncedManifest } from './manifest';
@@ -92,7 +93,23 @@ interface ProjectMirror {
 }
 
 let chain: Promise<void> = Promise.resolve();
-let latest: MirrorState | null = null;
+export type ICloudSyncStatus = 'syncing' | 'waiting' | 'exported' | 'partial' | 'unavailable' | 'failed';
+
+interface MirrorRequest {
+  state: MirrorState;
+  syncToICloud: boolean;
+  reportICloudStatus: (status: ICloudSyncStatus) => void;
+}
+
+const iCloud = requireOptionalNativeModule<{
+  exportLibrary(storeId: string): Promise<'waiting' | 'exported' | 'unavailable'>;
+}>('ChatScanICloud');
+
+let latest: MirrorRequest | null = null;
+
+function iCloudStillEnabled(): boolean {
+  return latest?.syncToICloud !== false;
+}
 
 /**
  * Make the synced folder equal to `state`. Passes are serialised: requests
@@ -100,13 +117,32 @@ let latest: MirrorState | null = null;
  * state. The promise rejects when a pass falls short — the caller logs it;
  * nothing in the app waits on the mirror.
  */
-export function mirrorSyncFolder(state: MirrorState): Promise<void> {
-  latest = state;
+export function mirrorSyncFolder(request: MirrorRequest): Promise<void> {
+  latest = request;
   const pass = chain.then(async () => {
     if (!latest) return;
     const requested = latest;
     latest = null;
-    await reconcile(requested);
+    let failures: string[];
+    try {
+      failures = await reconcile(requested.state);
+      if (requested.syncToICloud && iCloudStillEnabled()) {
+        requested.reportICloudStatus('syncing');
+        const status = iCloud ? await iCloud.exportLibrary(requested.state.storeId) : 'unavailable';
+        if (failures.length > 0 && status !== 'unavailable') {
+          requested.reportICloudStatus(status === 'exported' ? 'partial' : 'failed');
+        } else {
+          requested.reportICloudStatus(status);
+        }
+      }
+    } catch (error) {
+      if (requested.syncToICloud) requested.reportICloudStatus('failed');
+      throw error;
+    }
+    if (failures.length > 0) {
+      const lines = failures.map((failure) => `  - ${failure}`).join('\n');
+      throw new Error(`synced folder not fully mirrored:\n${lines}`);
+    }
   });
   chain = pass.catch(() => undefined);
   return pass;
@@ -221,13 +257,13 @@ function holdsDocuments(root: Directory): boolean {
   return false;
 }
 
-async function reconcile(state: MirrorState): Promise<void> {
+async function reconcile(state: MirrorState): Promise<string[]> {
   const projects = mirroredProjects(state);
   const root = new Directory(Paths.document, SYNC_FOLDER_NAME);
   // A fresh install has nothing to mirror and nothing of ours to prune: leave
   // no empty folder in the Files app.
   if (!root.exists) {
-    if (projects.length === 0) return;
+    if (projects.length === 0) return [];
     root.create({ intermediates: true, idempotent: true });
   }
   if (!(await isOwnFolder(root, state.storeId))) {
@@ -254,13 +290,10 @@ async function reconcile(state: MirrorState): Promise<void> {
     }
   }
   await step(failures, 'prune', () => prune(root, kept));
-  await step(failures, 'index.json', () =>
-    writeIfChanged(new File(root, 'index.json'), serialize(index)),
-  );
-  if (failures.length > 0) {
-    const lines = failures.map((failure) => `  - ${failure}`).join('\n');
-    throw new Error(`synced folder not fully mirrored:\n${lines}`);
-  }
+  // Publish the successfully mirrored documents. A failed index write would
+  // leave the native exporter reading a stale list, so let that error stop it.
+  await writeIfChanged(new File(root, 'index.json'), serialize(index));
+  return failures;
 }
 
 function serialize(value: unknown): string {
