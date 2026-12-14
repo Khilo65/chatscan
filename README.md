@@ -7,10 +7,10 @@
 <p align="center"><strong>Scan documents with your phone. Let your own AI read them.</strong></p>
 
 ChatScan is an iPhone app for scanning documents, plus a plugin that lets an
-AI you already use — Claude Code, Claude Desktop, Codex or the ChatGPT desktop
-app — read what you scanned. The app keeps everything on the phone and in a
-folder in Files: no account, no server, no API key. What you do with the
-documents from there is up to you.
+compatible AI you already use — such as Codex or Claude — read what you scanned.
+The app saves documents on your iPhone and optionally exports finished scans to
+your own iCloud Drive. No ChatScan account, document backend or AI API key is
+required. What you do with the documents from there is up to you.
 
 ## Use it
 
@@ -18,17 +18,10 @@ documents from there is up to you.
 inside projects, and each finished document becomes a folder under **Files →
 On My iPhone → ChatScan**.
 
-**Let your AI read.** Copy that folder to your Mac and connect your AI with
-the plugin. In Claude Code:
+**Let your AI read.** Enable **Sync to Mac** in **Connect your AI** and use the same Apple Account with iCloud Drive on your Mac. The companion finds the synced folder automatically. Ask your local AI agent to read the pages in order and save one `transcript.md` beside the document's `manifest.json`.
 
-```
-/plugin marketplace add Khilo65/chatscan
-/plugin install chatscan@chatscan
-```
-
-It asks once for the ChatScan folder on your Mac. For Claude Desktop, Codex
-and the ChatGPT desktop app, see the guide:
-[docs/agent-mode.md](./docs/agent-mode.md).
+For installation, manual transfers and compatible MCP clients, see the
+[connection guide](./docs/agent-mode.md). Read the [privacy policy](./docs/privacy.md).
 
 ## What is here
 

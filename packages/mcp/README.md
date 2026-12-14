@@ -71,11 +71,9 @@ command = "node"
 args = ["/Users/me/chatscan-mcp/packages/mcp/bundle/chatscan-mcp.mjs"]
 ```
 
-### ChatGPT desktop
+### Other clients
 
-Settings → Developer → add a **local connector** with the same command.
-(A listing in ChatGPT's public directory needs a hosted server, which
-ChatScan does not operate.)
+Use a client that supports a local MCP server over STDIO. Configure the same Node command as above. Check your client's current documentation for support; ChatScan does not operate a hosted ChatGPT connector.
 
 ## What your agent can do
 
