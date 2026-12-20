@@ -14,7 +14,7 @@ struct ChatScanPairing {
   }
   static func local(_ host: String) -> Bool {
     let parts = host.split(separator: ".").compactMap { Int($0) }
-    return parts.count == 4 && parts.allSatisfy { (0...255).contains($0) } && (parts[0] == 10 || parts[0] == 127 || parts[0] == 192 && parts[1] == 168 || parts[0] == 172 && (16...31).contains(parts[1]) || parts[0] == 169 && parts[1] == 254)
+    return parts.count == 4 && parts.allSatisfy { (0...255).contains($0) } && (parts[0] == 10 || parts[0] == 127 || parts[0] == 100 && (64...127).contains(parts[1]) || parts[0] == 192 && parts[1] == 168 || parts[0] == 172 && (16...31).contains(parts[1]) || parts[0] == 169 && parts[1] == 254)
   }
 }
 

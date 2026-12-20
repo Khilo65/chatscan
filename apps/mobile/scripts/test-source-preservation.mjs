@@ -18,11 +18,11 @@ const mocks = {
     export class File {constructor(...xs){this.uri=uri(xs)} get name(){return this.uri.split('/').at(-1)} get exists(){return s.files.has(this.uri)} get size(){return s.files.get(this.uri)?.length??0} async bytes(){return new Uint8Array(s.files.get(this.uri))} async text(){return new TextDecoder().decode(s.files.get(this.uri))} write(x){s.files.set(this.uri,typeof x==='string'?new TextEncoder().encode(x):new Uint8Array(x))} copy(to){to.write(s.files.get(this.uri))} delete(){s.files.delete(this.uri)}}
     export class Directory {constructor(...xs){this.uri=uri(xs)} get name(){return this.uri.split('/').at(-1)} get exists(){return s.directories.has(this.uri)} create(){const parts=this.uri.split('/'); for(let i=2;i<=parts.length;i++)s.directories.add(parts.slice(0,i).join('/'))} list(){const p=this.uri+'/';return [...[...s.directories].filter(x=>x.startsWith(p)&&!x.slice(p.length).includes('/')).map(x=>new Directory(x)),...[...s.files.keys()].filter(x=>x.startsWith(p)&&!x.slice(p.length).includes('/')).map(x=>new File(x))]} delete(){s.directories.delete(this.uri)}}`,
   'expo-image-manipulator': `export const SaveFormat={JPEG:'jpeg'}; export const ImageManipulator={manipulate(){return {async renderAsync(){globalThis.__captureCheck.renders++;return {async saveAsync(){const uri='/tmp/normalized';globalThis.__captureCheck.files.set(uri,new Uint8Array([255,216,255,217,1]));return {uri,width:3000,height:4000}},release(){}}}}}}`,
-  'react-native': `export const Image={getSize(uri,ok){ok(3000,4000)}}`,
+  'react-native': `export const AppState={currentState:'active',addEventListener(){return {remove(){}}}}; export const Image={getSize(uri,ok){ok(3000,4000)}}`,
   expo: `export function requireOptionalNativeModule(){return null}`,
 };
 const compiled = await build({
-  stdin: { contents: `export {prepareCapture,jpegOrientation} from './apps/mobile/src/lib/images.ts'; export {mirrorSyncFolder} from './apps/mobile/src/lib/sync.ts'; export {buildDocumentManifest} from './apps/mobile/src/lib/manifest.ts'; export {CaptureManifest} from './packages/schema/src/capture.ts'`, resolveDir: root },
+  stdin: { contents: `export {pairingHost} from './apps/mobile/src/lib/wifi.ts'; export {prepareCapture,jpegOrientation} from './apps/mobile/src/lib/images.ts'; export {mirrorSyncFolder} from './apps/mobile/src/lib/sync.ts'; export {buildDocumentManifest} from './apps/mobile/src/lib/manifest.ts'; export {CaptureManifest} from './packages/schema/src/capture.ts'`, resolveDir: root },
   bundle: true, platform: 'node', format: 'esm', write: false,
   plugins: [{ name: 'native-stubs', setup(b) {
     b.onResolve({ filter: /^(expo-crypto|expo-file-system|expo-image-manipulator|react-native|expo)$/ }, a => ({path:a.path,namespace:'native'}));
@@ -30,7 +30,7 @@ const compiled = await build({
     b.onResolve({filter:/^@chatscan\/schema$/}, ()=>({path:path.join(root,'packages/schema/src/index.ts')}));
   }}],
 });
-const {prepareCapture,jpegOrientation,mirrorSyncFolder,buildDocumentManifest,CaptureManifest} = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`);
+const {pairingHost,prepareCapture,jpegOrientation,mirrorSyncFolder,buildDocumentManifest,CaptureManifest} = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`);
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const jpeg = new Uint8Array([255,216,255,217]);
 state.files.set('/input.jpg',jpeg);
@@ -82,4 +82,8 @@ assert.equal('source' in oldManifest.pages[0],false);
 assert.equal('assessed' in oldManifest.pages[0].quality,false);
 assert.equal(CaptureManifest.safeParse(oldManifest).success,true);
 console.log('PASS synthetic capture: byte-exact JPEG/PNG/EXIF sources, zero JPEG transforms, normalized compatibility view; mirror source copy, legacy compatibility, conflict retention and agent output preservation.');
+const pairing = host => 'chatscan://pair?endpoint='+encodeURIComponent('https://'+host+':4321')+'&fingerprint='+'a'.repeat(64)+'&token='+'b'.repeat(43);
+for (const host of ['192.168.1.2','100.64.0.0','100.100.10.20','100.127.255.255']) assert.equal(pairingHost(pairing(host)),host+':4321');
+for (const host of ['100.63.255.255','100.128.0.0','8.8.8.8']) assert.throws(()=>pairingHost(pairing(host)));
+console.log('PASS Wi-Fi pairing UI accepts shared-address network boundaries and refuses public/neighbor ranges.');
 delete globalThis.__captureCheck;

@@ -20636,7 +20636,7 @@ function equal(a, b) {
 function localIPv4(host) {
   if (!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return false;
   const p = host.split(".").map(Number);
-  return p.length === 4 && p.every((n2) => Number.isInteger(n2) && n2 >= 0 && n2 <= 255) && (p[0] === 127 || p[0] === 10 || p[0] === 192 && p[1] === 168 || p[0] === 172 && p[1] >= 16 && p[1] <= 31 || p[0] === 169 && p[1] === 254);
+  return p.length === 4 && p.every((n2) => Number.isInteger(n2) && n2 >= 0 && n2 <= 255) && (p[0] === 127 || p[0] === 10 || p[0] === 100 && p[1] >= 64 && p[1] <= 127 || p[0] === 192 && p[1] === 168 || p[0] === 172 && p[1] >= 16 && p[1] <= 31 || p[0] === 169 && p[1] === 254);
 }
 function addresses() {
   return [...new Set(Object.values(networkInterfaces()).flatMap((entries) => (entries ?? []).filter((e2) => e2.family === "IPv4" && !e2.internal && localIPv4(e2.address)).map((e2) => e2.address)))];

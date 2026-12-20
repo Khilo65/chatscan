@@ -55,6 +55,13 @@ import Foundation
     let base = "chatscan://pair?endpoint=https%3A%2F%2F192.168.1.2%3A4321&fingerprint=" + String(repeating: "a", count: 64) + "&token=" + String(repeating: "b", count: 43)
     let pairing = try ChatScanPairing(base)
     require(pairing.endpoint.host == "192.168.1.2", "Local pairing")
+    for address in ["100.64.0.0", "100.100.10.20", "100.127.255.255"] {
+      let shared = try ChatScanPairing(base.replacingOccurrences(of: "192.168.1.2", with: address))
+      require(shared.endpoint.host == address, "Shared-address Wi-Fi pairing")
+    }
+    for address in ["100.63.255.255", "100.128.0.0"] {
+      refuses { _ = try ChatScanPairing(base.replacingOccurrences(of: "192.168.1.2", with: address)) }
+    }
     for invalid in [base.replacingOccurrences(of: "192.168.1.2", with: "8.8.8.8"), base.replacingOccurrences(of: "https%3A", with: "http%3A"), base + "&token=extra", base + "#fragment", base.replacingOccurrences(of: String(repeating: "a", count: 64), with: "short")] {
       refuses { _ = try ChatScanPairing(invalid) }
     }

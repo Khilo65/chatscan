@@ -34,11 +34,11 @@ function equal(a: string, b: string): boolean {
   const aa = Buffer.from(a), bb = Buffer.from(b);
   return aa.length === bb.length && timingSafeEqual(aa, bb);
 }
-function localIPv4(host: string): boolean {
+export function localIPv4(host: string): boolean {
   if (!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return false;
   const p = host.split('.').map(Number);
   return p.length === 4 && p.every(n => Number.isInteger(n) && n >= 0 && n <= 255) &&
-    (p[0] === 127 || p[0] === 10 || p[0] === 192 && p[1] === 168 ||
+    (p[0] === 127 || p[0] === 10 || p[0] === 100 && p[1]! >= 64 && p[1]! <= 127 || p[0] === 192 && p[1] === 168 ||
       p[0] === 172 && p[1]! >= 16 && p[1]! <= 31 || p[0] === 169 && p[1] === 254);
 }
 function addresses(): string[] {

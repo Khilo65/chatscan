@@ -1,7 +1,7 @@
 import { createHash, X509Certificate } from 'node:crypto';
 import { request as httpsRequest } from 'node:https';
 import { afterEach, describe, expect, it } from 'vitest';
-import { PhoneBroker, type PhoneOperation } from '../src/phone-broker.js';
+import { PhoneBroker, localIPv4, type PhoneOperation } from '../src/phone-broker.js';
 
 const brokers: PhoneBroker[] = [];
 const grant = { protocol: 1, deviceName: 'Synthetic iPhone', project: { id: 'project-1', name: 'Local project' }, libraryId: 'library-1' };
@@ -40,6 +40,10 @@ async function paired(value = broker()) {
 afterEach(async () => { await Promise.all(brokers.splice(0).map(value => value.close())); });
 
 describe('local phone broker', () => {
+  it('accepts shared-address Wi-Fi networks within 100.64/10 and rejects neighboring/public ranges', () => {
+    for (const address of ['100.64.0.0', '100.100.10.20', '100.127.255.255']) expect(localIPv4(address)).toBe(true);
+    for (const address of ['100.63.255.255', '100.128.0.0', '8.8.8.8']) expect(localIPv4(address)).toBe(false);
+  });
   it('starts on request and offers a pinned HTTPS endpoint with a PNG QR code', async () => {
     const value = broker();
     expect(value.certificatePem).toBe(''); expect(value.listConnections()).toEqual([]);

@@ -17,7 +17,7 @@ The Mac listens only when `connect_phone` is explicitly called. It uses Node HTT
 
 QR URI: `chatscan://pair?endpoint=<encoded HTTPS base URL>&fingerprint=<64 lowercase SHA256 hex of certificate DER>&token=<32 random bytes base64url>`.
 
-The endpoint is a local-network address. Display the computer host on the phone before approval. The native client requires HTTPS, pins the exact certificate fingerprint, validates the certificate with an explicit anchor and SSL hostname policy, and refuses a mismatch. The self-signed certificate includes the advertised local IPs as SANs. Never log credentials or whole pairing URIs.
+The endpoint is a local-network address. RFC 1918 private, link-local, loopback and RFC 6598 shared addresses (`100.64.0.0/10`) are supported; arbitrary public addresses are refused. Display the computer host on the phone before approval. The native client requires HTTPS, pins the exact certificate fingerprint, validates the certificate with an explicit anchor and SSL hostname policy, and refuses a mismatch. The self-signed certificate includes the advertised local IPs as SANs. Never log credentials or whole pairing URIs.
 
 Pairing secrets are single-use and expire after five minutes. A successful pair returns a separate random session token. Each session is scoped to the project approved on the phone, rate/body/time limited, and expires. Bearer credentials are carried in Authorization headers over TLS. No CORS access, unauthenticated file routes or arbitrary filesystem paths.
 
