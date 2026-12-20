@@ -169,13 +169,27 @@ with `title: "ChatScan"`.
 
 | Tool | Arguments | Annotations |
 |---|---|---|
-| `list_projects` | — | `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false` |
-| `list_documents` | `project` | same read-only set |
-| `get_document_manifest` | `project`, `document` | same read-only set |
+| `list_projects` | `includeNames?` | `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false` |
+| `list_documents` | `project`, `documentNumber?`, `includeNames?` | same read-only set |
+| `get_document_manifest` | `project`, `document`, `includeNames?` | same read-only set |
 | `get_page_image` | `project`, `document`, `index`, `includeCover?` | same read-only set |
-| `open_document_workspace` | `project`, `document` | same set except `readOnlyHint: false` |
+| `open_document_workspace` | `project`, `document`, `includeNames?` | same set except `readOnlyHint: false` |
 | `render_page_views` | `project`, `document`, `index`, `blobHash`, `views`, `region?`, `adjustments?`, `includeCover?` | same read-only set |
 | `save_page_view` | `project`, `document`, `index`, `blobHash`, `view`, `region?`, `adjustments?`, `includeCover?` | same set except `readOnlyHint: false` |
+
+Use `documentNumber` for the number shown inside a project. For example, to
+find Document 3, pass the project id and `documentNumber: 3` to `list_documents`.
+Use the returned `storageId` for subsequent `document` arguments. The legacy
+`name` field remains the folder id. Its suffix may differ from the project
+number. Set `includeNames: true` when you need user-entered project or
+document labels in `displayName`. By default only generic document labels
+are returned.
+
+The app's root `index.json` supplies project order, optional names and
+document numbers. Older exports use the original Document N labels or
+project order. Missing, ambiguous or invalid metadata leaves documents
+accessible by storage id without guessing their numbers. The manifest
+folders determine which documents exist.
 
 Per-call data minimization: `get_page_image` returns exactly one page.
 

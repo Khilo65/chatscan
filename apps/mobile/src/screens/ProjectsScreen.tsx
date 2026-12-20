@@ -28,6 +28,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { BackButton, PillButton, TextButton } from '../components/Button';
 import { Icon } from '../components/Icon';
 import { Sheet, SheetSeparator } from '../components/Sheet';
+import { documentNumber } from '../lib/documentNumbers';
 import { countedDocuments, useCaptureStore } from '../lib/store';
 import { colors, margin, radius, round, space, text } from '../theme';
 import type { RootStackParamList } from '../App';
@@ -102,7 +103,9 @@ export function ProjectsScreen({ navigation }: Props): React.JSX.Element {
   const docsProject = docsProjectId !== null
     ? store.projects.find((p) => p.id === docsProjectId)
     : undefined;
-  const docsProjectDocuments = docsProject !== undefined ? documentsOf(docsProject) : [];
+  const docsProjectDocuments = docsProject !== undefined
+    ? documentsOf(docsProject).sort((a, b) => documentNumber(a) - documentNumber(b))
+    : [];
   const projectCount = store.projects.length;
 
   return (

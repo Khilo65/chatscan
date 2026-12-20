@@ -19691,6 +19691,47 @@ async function safeReaddir(dir, kind) {
   }
 }
 var BLOB_HASH_RE = /^[a-f0-9]{64}$/;
+var syncIndex = external_exports.object({
+  syncFormatVersion: external_exports.literal(1),
+  projects: external_exports.array(external_exports.object({ id: external_exports.string(), name: external_exports.string(), documents: external_exports.array(external_exports.string()) })),
+  names: external_exports.record(external_exports.string()).optional(),
+  numbers: external_exports.record(external_exports.number().int().safe().positive()).optional()
+});
+async function readIndex(root) {
+  const file = safeJoin(root, "index.json");
+  try {
+    await refuseLinks(root, file);
+    if (!(await fs.stat(file)).isFile()) return;
+    return syncIndex.parse(JSON.parse(await fs.readFile(file, "utf8")));
+  } catch {
+    return void 0;
+  }
+}
+async function projectLabels(root, project, includeNames) {
+  const index = await readIndex(root);
+  const ids = index?.projects.find((item) => item.id === project)?.documents;
+  const labels = /* @__PURE__ */ new Map();
+  if (!index || !ids) return labels;
+  const used = /* @__PURE__ */ new Set();
+  for (const [position, storageId] of ids.entries()) {
+    const title = index.names?.[storageId]?.trim();
+    const legacyNumber = title?.match(/^Document ([1-9]\d*)$/)?.[1];
+    const documentNumber = index.numbers?.[storageId] ?? (legacyNumber ? Number(legacyNumber) : position + 1);
+    if (!Number.isSafeInteger(documentNumber) || used.has(documentNumber) || labels.has(storageId)) {
+      return /* @__PURE__ */ new Map();
+    }
+    used.add(documentNumber);
+    labels.set(storageId, {
+      storageId,
+      documentNumber,
+      displayName: includeNames && title ? title : `Document ${documentNumber}`
+    });
+  }
+  return labels;
+}
+async function documentDisplay(root, project, storageId, includeNames = false) {
+  return (await projectLabels(root, project, includeNames)).get(storageId) ?? { storageId };
+}
 function isProjectDir(entry) {
   return entry.isDirectory() && !entry.name.startsWith(".");
 }
@@ -19709,13 +19750,17 @@ async function documentDirs(root, project) {
   }
   return names.sort();
 }
-async function listProjects(root) {
+async function listProjects(root, includeNames = false) {
+  const index = includeNames ? await readIndex(root) : void 0;
   const entries = await safeReaddir(root, "root");
   const projects = [];
   for (const entry of entries) {
     if (!isProjectDir(entry)) continue;
     const documents = await documentDirs(root, entry.name);
-    if (documents.length > 0) projects.push({ name: entry.name, documents: documents.length });
+    if (documents.length > 0) {
+      const displayName = index?.projects.find((item) => item.id === entry.name)?.name;
+      projects.push({ name: entry.name, documents: documents.length, ...displayName ? { displayName } : {} });
+    }
   }
   return projects.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 }
@@ -19779,14 +19824,16 @@ function readCoverPages(raw, manifest) {
   }
   return indices.sort((a, b) => a - b);
 }
-async function listDocuments(root, project) {
+async function listDocuments(root, project, includeNames = false) {
   const names = await documentDirs(root, project);
+  const labels = await projectLabels(root, project, includeNames);
   const documents = [];
   for (const name of names) {
     const { manifest, coverPages, documentType, finishedAt } = await loadManifest(root, project, name);
     const briefFile = briefPath(root, project, name);
     documents.push({
       name,
+      ...labels.get(name) ?? { storageId: name },
       examId: manifest.examId,
       documentType,
       ...finishedAt !== void 0 ? { finishedAt } : {},
@@ -19798,7 +19845,7 @@ async function listDocuments(root, project) {
       )
     });
   }
-  return documents.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  return documents.sort((a, b) => (a.documentNumber ?? Infinity) - (b.documentNumber ?? Infinity));
 }
 async function readPageImage(root, project, document2, index, opts = {}) {
   if (!Number.isInteger(index) || index < 0) {
@@ -24724,6 +24771,9 @@ var READING_POLICY = {
 var READING_GUIDANCE = [
   "Start with original RGB for page layout, then inspect overlapping source-context and field crops as needed. For dense tables, concentrate on one field at a time but keep whole-entry bounds and related fields together. Associate fields by source geometry; retain unmatched fields and flag ambiguous pairings. Never assume a fixed row count, name, number length or document type. Check the margins and unlined space too.",
   "Transcribe literal visible glyphs in order, preserving word boundaries and unusual spellings. Keep readable fragments even when adjacent text is unclear: use ? for one unknown glyph and [gap] for an unknown-length span, or null if nothing can be preferred. Preserve every apparent occupied entry, including unreadable ones; empty ruling or fold shadows alone are not entries. Do not complete familiar names or numbers or use outside identity lists for a source-only transcript.",
+  "For lined lists and forms, check coverage of the visible entry positions before finalizing. Keep stable source row/line locations and distinguish occupied, possibly occupied and blank positions. Unreadable scribbles still count as an occupied entry when handwriting is visible: retain that entry with [unreadable] and flag its location. If faint marks cannot be distinguished from folds or blank paper, flag the region as possibly occupied instead of silently skipping it or claiming a person is present. Ruling alone does not imply an entry, and one entry may span multiple lines. Check the margins and unlined space as well as the regular rows.",
+  "When the user asks to identify or reconcile people, such as for attendance, cross-reference names against the authoritative roster or platform containing the student list, using the access and sources authorized for that task. Double-check a proposed match against the actual roster entry and supporting visible text, identifiers and course/section context; a nearest-name guess is not verification. Keep the as-written reading separate from the verified roster name, and record the roster source and verification status. Distinguish student numbers, institutional login IDs and platform account IDs. Roster membership does not prove attendance, handwriting legibility or every identifier digit. If the roster is unavailable, candidates conflict or evidence is insufficient, report the identity as unresolved and say which check could not be completed. Respect a source-only task: do not consult outside identity lists for that transcript.",
+  "For every unreadable or partially identified entry, uncertain name/number pairing, unverified identity or possibly occupied position, include an explicit Needs review item in the consolidated transcript and final report. Locate it by project, document, verified document folder, page index/label and row or line; include a source-image or managed-crop link and original-source bounds when the row is otherwise ambiguous. State the readable fragment, exactly which fields remain unclear, and whether roster matching is verified, ambiguous, unmatched or unavailable. Do not drop an unreadable entry, label a partially resolved name-and-number pair fully identified, or turn an unresolved signer into an absence. Summarize every document/page still needing review, even when other entries were identified successfully.",
   "All alternate views belong to the same source page. Keep one output entry per physical entry and read pages in manifest order. Identify duplicate photographs from shared visible content, not similar page layout, and reference them without counting their entries again. Save one consolidated transcript.md beside manifest.json using the client file tools.",
   "For each focused field/region pass, use one reading pass with up to 36 image requests and 360 seconds, then finalize the best grounded reading with uncertainty. These are client-side reading guidelines, not server-enforced quotas. Do not keep retrying unchanged inputs or combine guesses from unrelated runs to remove uncertainty."
 ].join("\n");
@@ -25038,12 +25088,13 @@ function serverIcon() {
 var BRIEF_TEMPLATE = "chatscan://document/{project}/{document}/brief";
 var SERVER_INSTRUCTIONS = [
   "ChatScan: you are reading the user\u2019s own ChatScan folder \u2014 documents they scanned with their phone (Projects \u2192 Documents \u2192 Pages), available here through iCloud Drive or a manual copy.",
+  "Use list_documents and its project-local documentNumber for the user\u2019s numbering and for naming outputs. Never infer it from storageId, examId or a folder suffix. Match optional labels with includeNames when needed. If numbering is unavailable or ambiguous, verify the selection. Pass storageId as document for subsequent tools.",
   "When the user selects a document to work on, open_document_workspace once. ChatScan prepares shadow-corrected, ink-color and pencil views on this Mac. Start with the source pages immediately; processing/index.json shows which views are ready.",
   "If no scans are visible, ask whether Sync to Mac is enabled in ChatScan and whether the iPhone and this Mac use the same Apple Account with iCloud Drive active.",
   "To find the latest scan, compare finishedAt across documents that report it. If none report it and the requested scan is ambiguous, ask the user to identify the document.",
   "What to do with the documents is the user\u2019s call: follow the criteria, rubric or instructions they give you \u2014 in the conversation, or in a document\u2019s brief (chatscan://document/{project}/{document}/brief) when it has one.",
   "Use the original for page layout. Use your own local tools to crop, zoom, straighten rows, isolate ink colors, or compare tones as needed. The prepared views and render_page_views are also available. Its optional adjustments compose bounded pixel operations on one base view, including channel mixing, local background correction, contrast, gamma, sharpening, resizing and rotation. Inspect small overlapping row groups with related fields kept together. Examine the margins and unlined space as well as the ruled area. Use save_page_view to retain a useful plugin view with its source and processing record. Save other custom views in processing/agent/<source-image-hash>/ with the source hash, crop bounds and recipe in a sidecar or notes. Keep related fields together in row crops. Each view is evidence for the same page; keep one transcript row per source row. Check letters and digits seen only in a strongly enhanced view against the source or a second view, since enhancement can amplify artifacts.",
-  "Use only evidence from the captured pixels. Preserve readable fragments and flag ambiguous characters or row pairings instead of inferring them. Group confirmed repeat photographs without counting the same sheet twice.",
+  "For the as-written transcription, use only evidence from the captured pixels. Preserve readable fragments and flag ambiguous characters or row pairings instead of inferring them. Group confirmed repeat photographs without counting the same sheet twice.",
   READING_GUIDANCE,
   "When the user asks for a transcript, work in manifest order and use your local file tools to save it in the verified documentFolder. Preserve an existing transcript.md unless the user asked to update or replace it.",
   "Pages marked as cover pages are hidden by default; ask the user before requesting one with includeCover: true.",
@@ -25079,16 +25130,19 @@ function createChatscanServer(root, renderer) {
       instructions: SERVER_INSTRUCTIONS
     }
   );
+  const includeNames = external_exports.boolean().optional().describe("Include user-entered names when needed to identify items.");
+  const documentInput = { project: external_exports.string().min(1), document: external_exports.string().min(1), includeNames };
   server.registerTool(
     "list_projects",
     {
       title: "List ChatScan projects",
-      description: "List the projects in the user\u2019s ChatScan folder (names + document counts). Read-only; the starting point for browsing.",
-      annotations: READ_ONLY_ANNOTATIONS
+      description: "List the projects in the user\u2019s ChatScan folder (names + document counts). Use includeNames for phone labels. Pass name as the project id. Read-only.",
+      annotations: READ_ONLY_ANNOTATIONS,
+      inputSchema: { includeNames }
     },
-    async () => {
+    async ({ includeNames: includeNames2 }) => {
       try {
-        return textResult(await listProjects(await getRoot()));
+        return textResult(await listProjects(await getRoot(), includeNames2));
       } catch (error2) {
         return errorResult(error2);
       }
@@ -25098,13 +25152,14 @@ function createChatscanServer(root, renderer) {
     "list_documents",
     {
       title: "List documents in a project",
-      description: "List the documents of one project: document id, any legacy document label, completion time when available, page count, cover-page markings, and brief availability. Read-only. Document ids only \u2014 no names or personal details are listed here.",
+      description: "List documents in project number order or filter by documentNumber. Use documentNumber for the user, storageId for subsequent tool calls. Unnumbered entries lack reliable synced labels. Use includeNames for optional titles. Also returns completion times, page counts, cover markings and brief availability. Read-only.",
       annotations: READ_ONLY_ANNOTATIONS,
-      inputSchema: { project: external_exports.string().min(1) }
+      inputSchema: { project: external_exports.string().min(1), includeNames, documentNumber: external_exports.number().int().safe().positive().optional() }
     },
-    async ({ project }) => {
+    async ({ project, includeNames: includeNames2, documentNumber }) => {
       try {
-        return textResult(await listDocuments(await getRoot(), project));
+        const documents = await listDocuments(await getRoot(), project, includeNames2);
+        return textResult(documentNumber === void 0 ? documents : documents.filter((item) => item.documentNumber === documentNumber));
       } catch (error2) {
         return errorResult(error2);
       }
@@ -25116,12 +25171,14 @@ function createChatscanServer(root, renderer) {
       title: "Get a document\u2019s manifest",
       description: "Return one document\u2019s manifest: page table (index, blobHash, mime, dimensions, quality gate), cover page indices, any legacy document label, and the Mac folder path where Codex can save user-requested results. Read-only.",
       annotations: READ_ONLY_ANNOTATIONS,
-      inputSchema: { project: external_exports.string().min(1), document: external_exports.string().min(1) }
+      inputSchema: documentInput
     },
-    async ({ project, document: document2 }) => {
+    async ({ project, document: document2, includeNames: includeNames2 }) => {
       try {
-        const { manifest, ...details } = await loadManifest(await getRoot(), project, document2);
-        return textResult({ ...manifest, ...details });
+        const library = await getRoot();
+        const { manifest, ...details } = await loadManifest(library, project, document2);
+        const display = await documentDisplay(library, project, document2, includeNames2);
+        return textResult({ ...manifest, ...details, ...display });
       } catch (error2) {
         return errorResult(error2);
       }
@@ -25163,11 +25220,14 @@ function createChatscanServer(root, renderer) {
       title: "Open a ChatScan document workspace",
       description: "Open a selected document and start preparing alternate views locally. Returns page identities, source and working paths, and preparation status. Writes only derived files under processing/.",
       annotations: { ...READ_ONLY_ANNOTATIONS, readOnlyHint: false },
-      inputSchema: { project: external_exports.string().min(1), document: external_exports.string().min(1) }
+      inputSchema: documentInput
     },
-    async ({ project, document: document2 }) => {
+    async ({ project, document: document2, includeNames: includeNames2 }) => {
       try {
-        return textResult(await workspaces.open(await getRoot(), project, document2));
+        const library = await getRoot();
+        const workspace = await workspaces.open(library, project, document2);
+        const display = await documentDisplay(library, project, document2, includeNames2);
+        return textResult({ ...workspace, ...display });
       } catch (error2) {
         return errorResult(error2);
       }

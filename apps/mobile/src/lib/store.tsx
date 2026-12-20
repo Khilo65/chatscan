@@ -35,6 +35,7 @@ import {
 import type { ReactNode } from 'react';
 import { mirrorSyncFolder, type ICloudSyncStatus } from './sync';
 import { AppState } from 'react-native';
+import { editDocument, nextNumber, numberedDocuments } from './documentNumbers';
 import { isDocumentType } from './documentTypes';
 import type { CaptureSession, StoredDocument, StoredPage, StoredProject } from '../types';
 
@@ -52,7 +53,7 @@ interface StoreState {
   activeProjectId: string | null;
   /** The in-progress document (draft) the camera is filling. */
   activeDocumentId: string | null;
-  /** Monotonic sequence for document ids doc-001… and auto-names "Document N". */
+  /** Monotonic storage ID sequence, independent of each project’s numbers. */
   nextDocumentSeq: number;
   /** Sequence for auto-named projects "Project N" when input is blank. */
   nextProjectSeq: number;
@@ -209,8 +210,8 @@ export interface StoreApi extends StoreState {
    * document, or null at 0 pages.
    */
   finishActiveDocument(): StoredDocument | null;
-  /** Rename (display name only; the id is untouched). Blank → no-op. */
-  renameDocument(documentId: string, name: string): void;
+  /** Edit the project number and optional title. A blank title keeps just the number. */
+  renameDocument(documentId: string, number: string, name: string): void;
   /** Mark or unmark one of a document's pages as a cover page. */
   setCoverPage(documentId: string, blobHash: string, marked: boolean): void;
   /** "Scan more pages": flip a finished document back to draft + activate. */
@@ -274,7 +275,7 @@ function ensureDraft(state: StoreState, projectId: string): { state: StoreState;
     id: documentIdFor(seq),
     // The default name counts within the project, so a new project starts at
     // "Document 1". The id is its own (global) sequence.
-    name: draftName(countedDocuments(state, projectId).length + 1),
+    name: draftName(nextNumber(countedDocuments(state, projectId))),
     projectId,
     status: 'draft',
     createdAt: new Date().toISOString(),
@@ -327,7 +328,7 @@ export function CaptureStoreProvider({ children }: { children: ReactNode }) {
           onboardingDone: parsed.onboardingDone ?? false,
           syncToICloud: parsed.syncToICloud === true,
           projects: parsed.projects,
-          documents: parsed.documents.map(readDocument),
+          documents: numberedDocuments(parsed.documents.map(readDocument)),
           pages: parsed.pages ?? {},
           activeProjectId: parsed.activeProjectId ?? null,
           activeDocumentId: parsed.activeDocumentId ?? null,
@@ -549,15 +550,8 @@ export function CaptureStoreProvider({ children }: { children: ReactNode }) {
         setState({ ...ensured.state, activeDocumentId: ensured.draftId });
         return finished;
       },
-      renameDocument: (documentId, name) =>
-        setState((s) => {
-          const trimmed = name.trim();
-          if (trimmed.length === 0) return s;
-          return {
-            ...s,
-            documents: s.documents.map((d) => (d.id === documentId ? { ...d, name: trimmed } : d)),
-          };
-        }),
+      renameDocument: (documentId, number, name) =>
+        setState((s) => ({ ...s, documents: editDocument(s.documents, documentId, number, name) })),
       setCoverPage: (documentId, blobHash, marked) =>
         setState((s) => ({
           ...s,

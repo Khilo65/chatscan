@@ -4,7 +4,7 @@
  * White screen, no native header. Top to bottom: back control · large title
  * (the document's name) · "Project · N pages" · Enhanced | Original switch ·
  * the page grid · [Scan more pages] (the one main action) · a short list of
- * secondary actions (Rename, Share, Cover page, Connect your AI).
+ * secondary actions (Edit number and name, Share, Cover page, Connect your AI).
  *
  * Nothing developer-facing appears here: the storage id, the manifest
  * validity badge and the manifest JSON moved to the debug screen
@@ -25,6 +25,7 @@ import { Icon } from '../components/Icon';
 import { ListRow, listGroup } from '../components/ListRow';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Sheet } from '../components/Sheet';
+import { documentNumber, documentTitle, numberError } from '../lib/documentNumbers';
 import { documentTypeLabel } from '../lib/documentTypes';
 import { coverPageIndices } from '../lib/manifest';
 import { buildPdf, pdfFileName, type PdfPage } from '../lib/pdf';
@@ -57,6 +58,7 @@ export function DocumentDetailScreen({ navigation, route }: Props): React.JSX.El
 
   const [variant, setVariant] = useState<PageVariant>('enhanced');
   const [renameOpen, setRenameOpen] = useState(false);
+  const [numberDraft, setNumberDraft] = useState('');
   const [renameDraft, setRenameDraft] = useState('');
   const [renameFocused, setRenameFocused] = useState(false);
   const [coverOpen, setCoverOpen] = useState(false);
@@ -95,13 +97,17 @@ export function DocumentDetailScreen({ navigation, route }: Props): React.JSX.El
 
   const doc = document; // narrowed above — one stable binding for the handlers
 
+  const error = numberError(store.documents, doc, numberDraft);
+
   function openRename(): void {
-    setRenameDraft(doc.name);
+    setNumberDraft(String(documentNumber(doc)));
+    setRenameDraft(documentTitle(doc));
     setRenameOpen(true);
   }
 
   function saveRename(): void {
-    store.renameDocument(doc.id, renameDraft);
+    if (error) return;
+    store.renameDocument(doc.id, numberDraft, renameDraft);
     setRenameOpen(false);
   }
 
@@ -221,7 +227,7 @@ export function DocumentDetailScreen({ navigation, route }: Props): React.JSX.El
         />
 
         <View style={[listGroup, styles.actions]}>
-          <ListRow icon="create-outline" label="Rename" onPress={openRename} testID="rename" />
+          <ListRow icon="create-outline" label="Edit number and name" onPress={openRename} testID="rename" />
           <ListRow
             icon="share-outline"
             label="Share"
@@ -249,19 +255,32 @@ export function DocumentDetailScreen({ navigation, route }: Props): React.JSX.El
 
       <Sheet
         visible={renameOpen}
-        title="Rename document"
+        title="Edit document"
         onClose={() => setRenameOpen(false)}
         testID="rename-sheet"
         footer={
           <>
-            <PillButton label="Save name" onPress={saveRename} testID="rename-save" />
+            <PillButton label="Save" disabled={!!error} onPress={saveRename} testID="rename-save" />
             <View style={styles.cancelRow}>
               <TextButton label="Cancel" onPress={() => setRenameOpen(false)} />
             </View>
           </>
         }
       >
+        <Text style={styles.sheetHint}>Document number</Text>
         <TextInput
+          style={styles.renameField}
+          value={numberDraft}
+          onChangeText={setNumberDraft}
+          keyboardType="number-pad"
+          selectTextOnFocus
+          accessibilityLabel="Document number"
+          testID="document-number"
+        />
+        {error ? <Text accessibilityRole="alert" style={styles.sheetHint}>{error}</Text> : null}
+        <Text style={styles.sheetHint}>Name (optional)</Text>
+        <TextInput
+          placeholder="Add a name"
           style={[styles.renameField, renameFocused && styles.renameFieldFocused]}
           value={renameDraft}
           onChangeText={setRenameDraft}
@@ -276,7 +295,6 @@ export function DocumentDetailScreen({ navigation, route }: Props): React.JSX.El
           accessibilityLabel="Document name"
           testID="rename-input"
         />
-        <Text style={styles.sheetHint}>A blank name keeps the current one.</Text>
       </Sheet>
 
       {/* Cover pages (§18): tap a page to mark or unmark it; Done only closes. */}

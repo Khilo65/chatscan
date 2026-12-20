@@ -53,6 +53,9 @@ const BRIEF_TEMPLATE = 'chatscan://document/{project}/{document}/brief';
 const SERVER_INSTRUCTIONS = [
   'ChatScan: you are reading the user’s own ChatScan folder — documents they scanned with their ' +
     'phone (Projects → Documents → Pages), available here through iCloud Drive or a manual copy.',
+  'Use list_documents and its project-local documentNumber for the user’s numbering and for naming outputs. ' +
+    'Never infer it from storageId, examId or a folder suffix. Match optional labels with includeNames when needed. ' +
+    'If numbering is unavailable or ambiguous, verify the selection. Pass storageId as document for subsequent tools.',
   'When the user selects a document to work on, open_document_workspace once. ChatScan prepares shadow-corrected, ' +
     'ink-color and pencil views on this Mac. Start with the source pages immediately; processing/index.json shows which views are ready.',
   'If no scans are visible, ask whether Sync to Mac is enabled in ChatScan and whether the ' +
@@ -71,7 +74,7 @@ const SERVER_INSTRUCTIONS = [
     'in processing/agent/<source-image-hash>/ with the source hash, crop bounds and recipe in a sidecar or notes. ' +
     'Keep related fields together in row crops. Each view is evidence for the same page; keep one transcript row per source row. ' +
     'Check letters and digits seen only in a strongly enhanced view against the source or a second view, since enhancement can amplify artifacts.',
-  'Use only evidence from the captured pixels. Preserve readable fragments and flag ambiguous characters or row pairings ' +
+  'For the as-written transcription, use only evidence from the captured pixels. Preserve readable fragments and flag ambiguous characters or row pairings ' +
     'instead of inferring them. Group confirmed repeat photographs without counting the same sheet twice.',
   READING_GUIDANCE,
   'When the user asks for a transcript, work in manifest order and use your local file tools to save it in the verified ' +
@@ -125,18 +128,22 @@ export function createChatscanServer(root: string | (() => Promise<string>), ren
 
   // -- Tools ---------------------------------------------------------------
 
+  const includeNames = z.boolean().optional().describe('Include user-entered names when needed to identify items.');
+  const documentInput = { project: z.string().min(1), document: z.string().min(1), includeNames };
+
   server.registerTool(
     'list_projects',
     {
       title: 'List ChatScan projects',
       description:
         'List the projects in the user’s ChatScan folder (names + document counts). ' +
-        'Read-only; the starting point for browsing.',
+        'Use includeNames for phone labels. Pass name as the project id. Read-only.',
       annotations: READ_ONLY_ANNOTATIONS,
+      inputSchema: { includeNames },
     },
-    async () => {
+    async ({ includeNames }) => {
       try {
-        return textResult(await core.listProjects(await getRoot()));
+        return textResult(await core.listProjects(await getRoot(), includeNames));
       } catch (error) {
         return errorResult(error);
       }
@@ -148,15 +155,18 @@ export function createChatscanServer(root: string | (() => Promise<string>), ren
     {
       title: 'List documents in a project',
       description:
-        'List the documents of one project: document id, any legacy document label, completion time when available, page count, ' +
-        'cover-page markings, and brief availability. ' +
-        'Read-only. Document ids only — no names or personal details are listed here.',
+        'List documents in project number order or filter by documentNumber. Use documentNumber for the user, ' +
+        'storageId for subsequent tool calls. Unnumbered entries lack reliable synced labels. Use includeNames for optional titles. ' +
+        'Also returns completion times, page counts, cover markings and brief availability. Read-only.',
       annotations: READ_ONLY_ANNOTATIONS,
-      inputSchema: { project: z.string().min(1) },
+      inputSchema: { project: z.string().min(1), includeNames, documentNumber: z.number().int().safe().positive().optional() },
     },
-    async ({ project }) => {
+    async ({ project, includeNames, documentNumber }) => {
       try {
-        return textResult(await core.listDocuments(await getRoot(), project));
+        const documents = await core.listDocuments(await getRoot(), project, includeNames);
+        return textResult(documentNumber === undefined
+          ? documents
+          : documents.filter((item) => item.documentNumber === documentNumber));
       } catch (error) {
         return errorResult(error);
       }
@@ -172,12 +182,14 @@ export function createChatscanServer(root: string | (() => Promise<string>), ren
         'quality gate), cover page indices, any legacy document label, and the Mac folder path ' +
         'where Codex can save user-requested results. Read-only.',
       annotations: READ_ONLY_ANNOTATIONS,
-      inputSchema: { project: z.string().min(1), document: z.string().min(1) },
+      inputSchema: documentInput,
     },
-    async ({ project, document }) => {
+    async ({ project, document, includeNames }) => {
       try {
-        const { manifest, ...details } = await core.loadManifest(await getRoot(), project, document);
-        return textResult({ ...manifest, ...details });
+        const library = await getRoot();
+        const { manifest, ...details } = await core.loadManifest(library, project, document);
+        const display = await core.documentDisplay(library, project, document, includeNames);
+        return textResult({ ...manifest, ...details, ...display });
       } catch (error) {
         return errorResult(error);
       }
@@ -228,11 +240,14 @@ export function createChatscanServer(root: string | (() => Promise<string>), ren
       description: 'Open a selected document and start preparing alternate views locally. Returns page identities, ' +
         'source and working paths, and preparation status. Writes only derived files under processing/.',
       annotations: { ...READ_ONLY_ANNOTATIONS, readOnlyHint: false },
-      inputSchema: { project: z.string().min(1), document: z.string().min(1) },
+      inputSchema: documentInput,
     },
-    async ({ project, document }) => {
+    async ({ project, document, includeNames }) => {
       try {
-        return textResult(await workspaces.open(await getRoot(), project, document));
+        const library = await getRoot();
+        const workspace = await workspaces.open(library, project, document);
+        const display = await core.documentDisplay(library, project, document, includeNames);
+        return textResult({ ...workspace, ...display });
       } catch (error) {
         return errorResult(error);
       }

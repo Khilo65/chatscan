@@ -22,6 +22,7 @@
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 
+import { z } from 'zod';
 import { CaptureManifest, type CaptureManifest as CaptureManifestT } from '@chatscan/schema';
 
 // ---------------------------------------------------------------------------
@@ -153,7 +154,61 @@ const BLOB_HASH_RE = /^[a-f0-9]{64}$/;
 // Browse: Projects → Documents → Pages.
 // ---------------------------------------------------------------------------
 
+// Only manifests establish which documents exist. The app's root index supplies
+// labels and ordering, never paths. An older or partially synced folder stays readable.
+const syncIndex = z.object({
+  syncFormatVersion: z.literal(1),
+  projects: z.array(z.object({ id: z.string(), name: z.string(), documents: z.array(z.string()) })),
+  names: z.record(z.string()).optional(),
+  numbers: z.record(z.number().int().safe().positive()).optional(),
+});
+
+async function readIndex(root: string) {
+  const file = safeJoin(root, 'index.json');
+  try {
+    await refuseLinks(root, file);
+    if (!(await fs.stat(file)).isFile()) return;
+    return syncIndex.parse(JSON.parse(await fs.readFile(file, 'utf8')));
+  } catch {
+    return undefined;
+  }
+}
+
+interface DocumentDisplay {
+  storageId: string;
+  documentNumber?: number;
+  displayName?: string;
+}
+
+async function projectLabels(root: string, project: string, includeNames: boolean) {
+  const index = await readIndex(root);
+  const ids = index?.projects.find((item) => item.id === project)?.documents;
+  const labels = new Map<string, DocumentDisplay>();
+  if (!index || !ids) return labels;
+  const used = new Set<number>();
+  for (const [position, storageId] of ids.entries()) {
+    const title = index.names?.[storageId]?.trim();
+    const legacyNumber = title?.match(/^Document ([1-9]\d*)$/)?.[1];
+    const documentNumber = index.numbers?.[storageId] ?? (legacyNumber ? Number(legacyNumber) : position + 1);
+    // Never resolve an ambiguous number to the first storage folder we find.
+    if (!Number.isSafeInteger(documentNumber) || used.has(documentNumber) || labels.has(storageId)) {
+      return new Map<string, DocumentDisplay>();
+    }
+    used.add(documentNumber);
+    labels.set(storageId, {
+      storageId, documentNumber,
+      displayName: includeNames && title ? title : `Document ${documentNumber}`,
+    });
+  }
+  return labels;
+}
+
+export async function documentDisplay(root: string, project: string, storageId: string, includeNames = false) {
+  return (await projectLabels(root, project, includeNames)).get(storageId) ?? { storageId };
+}
+
 export interface ProjectSummary {
+  displayName?: string;
   name: string;
   /** Document count (folders holding a manifest.json). */
   documents: number;
@@ -184,18 +239,22 @@ async function documentDirs(root: string, project: string): Promise<string[]> {
 }
 
 /** Every project in the sync folder (hidden dirs and non-folders skipped). */
-export async function listProjects(root: string): Promise<ProjectSummary[]> {
+export async function listProjects(root: string, includeNames = false): Promise<ProjectSummary[]> {
+  const index = includeNames ? await readIndex(root) : undefined;
   const entries = await safeReaddir(root, 'root');
   const projects: ProjectSummary[] = [];
   for (const entry of entries) {
     if (!isProjectDir(entry)) continue;
     const documents = await documentDirs(root, entry.name);
-    if (documents.length > 0) projects.push({ name: entry.name, documents: documents.length });
+    if (documents.length > 0) {
+      const displayName = index?.projects.find((item) => item.id === entry.name)?.name;
+      projects.push({ name: entry.name, documents: documents.length, ...(displayName ? { displayName } : {}) });
+    }
   }
   return projects.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
-export interface DocumentSummary {
+export interface DocumentSummary extends DocumentDisplay {
   name: string;
   /** The document's id — the manifest field is named `examId`. */
   examId: string;
@@ -299,15 +358,17 @@ function readCoverPages(raw: unknown, manifest: CaptureManifestT): number[] {
   return indices.sort((a, b) => a - b);
 }
 
-/** Every document in one project, in name order. */
-export async function listDocuments(root: string, project: string): Promise<DocumentSummary[]> {
+/** Numbered documents in project order, then any unsynced labels in storage id order. */
+export async function listDocuments(root: string, project: string, includeNames = false): Promise<DocumentSummary[]> {
   const names = await documentDirs(root, project);
+  const labels = await projectLabels(root, project, includeNames);
   const documents: DocumentSummary[] = [];
   for (const name of names) {
     const { manifest, coverPages, documentType, finishedAt } = await loadManifest(root, project, name);
     const briefFile = briefPath(root, project, name);
     documents.push({
       name,
+      ...(labels.get(name) ?? { storageId: name }),
       examId: manifest.examId,
       documentType,
       ...(finishedAt !== undefined ? { finishedAt } : {}),
@@ -319,7 +380,7 @@ export async function listDocuments(root: string, project: string): Promise<Docu
       ),
     });
   }
-  return documents.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  return documents.sort((a, b) => (a.documentNumber ?? Infinity) - (b.documentNumber ?? Infinity));
 }
 
 // ---------------------------------------------------------------------------

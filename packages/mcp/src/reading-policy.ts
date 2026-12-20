@@ -1,4 +1,4 @@
-/** Generic policy from the repeat-tested guided reader; no document-specific regions or answers. */
+/** Generic task-aware reading guidance; no document-specific regions or answers. */
 export const READING_POLICY = {
   version: 'source-first-adaptive-v1',
   sourceFirst: true,
@@ -17,6 +17,27 @@ export const READING_GUIDANCE = [
     'even when adjacent text is unclear: use ? for one unknown glyph and [gap] for an unknown-length span, or null if nothing ' +
     'can be preferred. Preserve every apparent occupied entry, including unreadable ones; empty ruling or fold shadows alone ' +
     'are not entries. Do not complete familiar names or numbers or use outside identity lists for a source-only transcript.',
+  'For lined lists and forms, check coverage of the visible entry positions before finalizing. Keep stable source row/line ' +
+    'locations and distinguish occupied, possibly occupied and blank positions. Unreadable scribbles still count as an ' +
+    'occupied entry when handwriting is visible: retain that entry with [unreadable] and flag its location. If faint marks ' +
+    'cannot be distinguished from folds or blank paper, flag the region as possibly occupied instead of silently skipping it ' +
+    'or claiming a person is present. Ruling alone does not imply an entry, and one entry may span multiple lines. ' +
+    'Check the margins and unlined space as well as the regular rows.',
+  'When the user asks to identify or reconcile people, such as for attendance, cross-reference names against the ' +
+    'authoritative roster or platform containing the student list, using the access and sources authorized for that task. ' +
+    'Double-check a proposed match against the actual roster entry and supporting visible text, identifiers and course/section ' +
+    'context; a nearest-name guess is not verification. Keep the as-written reading separate from the verified roster name, ' +
+    'and record the roster source and verification status. Distinguish student numbers, institutional login IDs and platform ' +
+    'account IDs. Roster membership does not prove attendance, handwriting legibility or every identifier digit. If the roster ' +
+    'is unavailable, candidates conflict or evidence is insufficient, report the identity as unresolved and say which check ' +
+    'could not be completed. Respect a source-only task: do not consult outside identity lists for that transcript.',
+  'For every unreadable or partially identified entry, uncertain name/number pairing, unverified identity or possibly occupied ' +
+    'position, include an explicit Needs review item in the consolidated transcript and final report. Locate it by project, ' +
+    'document, verified document folder, page index/label and row or line; include a source-image or managed-crop link and ' +
+    'original-source bounds when the row is otherwise ambiguous. State the readable fragment, exactly which fields remain ' +
+    'unclear, and whether roster matching is verified, ambiguous, unmatched or unavailable. Do not drop an unreadable entry, ' +
+    'label a partially resolved name-and-number pair fully identified, or turn an unresolved signer into an absence. Summarize ' +
+    'every document/page still needing review, even when other entries were identified successfully.',
   'All alternate views belong to the same source page. Keep one output entry per physical entry and read pages in manifest ' +
     'order. Identify duplicate photographs from shared visible content, not similar page layout, and reference them without ' +
     'counting their entries again. Save one consolidated transcript.md beside manifest.json using the client file tools.',

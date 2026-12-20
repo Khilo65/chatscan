@@ -67,11 +67,11 @@ describe('browse tools against the committed fixture', () => {
 
   it('list_documents returns documents with ids, types + cover markings', async () => {
     expect(await listDocuments(FIXTURE_ROOT, 'course-papers')).toEqual([
-      { name: 'paper-001', examId: 'exam-001', documentType: 'exam', pageCount: 2, coverPages: [0], hasBrief: false },
-      { name: 'paper-002', examId: 'exam-002', documentType: null, pageCount: 2, coverPages: [], hasBrief: false },
+      { name: 'paper-001', storageId: 'paper-001', examId: 'exam-001', documentType: 'exam', pageCount: 2, coverPages: [0], hasBrief: false },
+      { name: 'paper-002', storageId: 'paper-002', examId: 'exam-002', documentType: null, pageCount: 2, coverPages: [], hasBrief: false },
     ]);
     expect(await listDocuments(FIXTURE_ROOT, 'lecture-notes')).toEqual([
-      { name: 'notes-wk1', examId: 'exam-003', documentType: 'notes', pageCount: 2, coverPages: [], hasBrief: true },
+      { name: 'notes-wk1', storageId: 'notes-wk1', examId: 'exam-003', documentType: 'notes', pageCount: 2, coverPages: [], hasBrief: true },
     ]);
   });
 
@@ -261,6 +261,46 @@ describe('MCP server wiring (annotations, tools, resources)', () => {
     await client.close();
   });
 
+  it('looks up the visible document number in the project index and keeps the storage id across renames', async () => {
+    const { root } = await fixtureWithOutside();
+    const project = 'course-papers';
+    const index = {
+      syncFormatVersion: 1,
+      projects: [{ id: project, name: 'Papers', documents: ['paper-002', 'paper-001'] }],
+      names: { 'paper-002': 'Document 1', 'paper-001': 'Document 2' },
+    };
+    const file = path.join(root, 'index.json');
+    await writeFile(file, JSON.stringify(index));
+    const client = await connectedClient(root);
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const result = await client.callTool({ name, arguments: args });
+      expect(result.isError).toBeFalsy();
+      return JSON.parse((result.content?.[0] as { text: string }).text);
+    };
+    try {
+      expect(await call('list_documents', { project, documentNumber: 1 })).toMatchObject([
+        { storageId: 'paper-002', documentNumber: 1, displayName: 'Document 1' },
+      ]);
+      index.names['paper-002'] = 'Document 12 · Notes';
+      await writeFile(file, JSON.stringify({ ...index, numbers: { 'paper-002': 12, 'paper-001': 2 } }));
+      expect(await call('list_documents', { project })).toMatchObject([
+        { name: 'paper-001', documentNumber: 2 },
+        { name: 'paper-002', documentNumber: 12, displayName: 'Document 12' },
+      ]);
+      const selection = { project, document: 'paper-002', includeNames: true };
+      expect(await call('get_document_manifest', selection)).toMatchObject({
+        storageId: 'paper-002', documentNumber: 12, displayName: 'Document 12 · Notes',
+      });
+      expect((await call('list_projects', { includeNames: true }))[0].displayName).toBe('Papers');
+      await writeFile(file, '{');
+      const fallback = await call('list_documents', { project });
+      expect(fallback).toHaveLength(2);
+      expect(fallback[0].documentNumber).toBeUndefined();
+    } finally {
+      await client.close();
+    }
+  });
+
   it('reports where to save the document transcript and when the scan finished', async () => {
     const { root } = await fixtureWithOutside();
     const documentFolder = path.join(root, 'course-papers', 'paper-002');
@@ -356,6 +396,10 @@ describe('the committed bundle runs on its own, over real stdio', () => {
       command: process.execPath, args: [BUNDLE, '--root', root], stderr: 'ignore',
     }));
     try {
+      await writeFile(path.join(root, 'index.json'), JSON.stringify({
+        syncFormatVersion: 1, projects: [{ id: project, name: 'Papers', documents: [document] }],
+        names: { [document]: 'Document 7' },
+      }));
       const args = { project, document };
       const legacyFolder = path.join(documentFolder, 'processing', 'generated', source.blobHash, 'chatscan-page-views-v2');
       await mkdir(legacyFolder, { recursive: true });
@@ -363,6 +407,7 @@ describe('the committed bundle runs on its own, over real stdio', () => {
       const opened = await client.callTool({ name: 'open_document_workspace', arguments: args });
       expect(opened.isError).toBeFalsy();
       const workspace = JSON.parse((opened.content?.[0] as { text: string }).text);
+      expect(workspace).toMatchObject({ storageId: document, documentNumber: 7 });
       expect(workspace.pages).toHaveLength(2);
       expect(workspace.readingPolicy).toMatchObject({ version: 'source-first-adaptive-v1', sourceFirst: true, generatedMimeType: 'image/png' });
       const indexFile = path.join(documentFolder, 'processing', 'index.json');

@@ -43,6 +43,7 @@ import { CaptureManifest } from '@chatscan/schema';
 import { requireOptionalNativeModule } from 'expo';
 import { Directory, File, Paths } from 'expo-file-system';
 import type { CaptureSession, StoredDocument, StoredPage, StoredProject } from '../types';
+import { documentNumber } from './documentNumbers';
 import { syncedManifest } from './manifest';
 
 const SYNC_FOLDER_NAME = 'ChatScan';
@@ -76,12 +77,13 @@ interface SyncIndexProject {
   documents: string[];
 }
 
-/** index.json — advisory only: the server reads the file tree, never this file. */
+/** index.json — advisory only: the file tree establishes membership and this file supplies display labels. */
 interface SyncIndex {
   syncFormatVersion: number;
   generatedBy: string;
   projects: SyncIndexProject[];
   names: Record<string, string>;
+  numbers: Record<string, number>;
 }
 
 interface ProjectMirror {
@@ -90,6 +92,7 @@ interface ProjectMirror {
   kept: Set<string>;
   index: SyncIndexProject;
   names: Record<string, string>;
+  numbers: Record<string, number>;
 }
 
 let chain: Promise<void> = Promise.resolve();
@@ -149,7 +152,7 @@ export function mirrorSyncFolder(request: MirrorRequest): Promise<void> {
 }
 
 /**
- * The finished documents with at least one page, per project, in store order —
+ * The finished documents with at least one page, per project, in project number order —
  * the gallery's `countedDocuments` rule minus the drafts. A project without
  * any is left out, so it gets no folder.
  */
@@ -164,6 +167,7 @@ function mirroredProjects(state: MirrorState): MirroredProject[] {
         .filter((page): page is StoredPage => page !== undefined);
       if (pages.length > 0) documents.push({ document, pages });
     }
+    documents.sort((a, b) => documentNumber(a.document) - documentNumber(b.document));
     if (documents.length > 0) projects.push({ project, documents });
   }
   return projects;
@@ -275,6 +279,7 @@ async function reconcile(state: MirrorState): Promise<string[]> {
     generatedBy: GENERATED_BY,
     projects: [],
     names: {},
+    numbers: {},
   };
   const kept = new Map<string, ReadonlySet<string>>();
   const failures: string[] = [];
@@ -287,6 +292,7 @@ async function reconcile(state: MirrorState): Promise<string[]> {
     if (result.index.documents.length > 0) {
       index.projects.push(result.index);
       Object.assign(index.names, result.names);
+      Object.assign(index.numbers, result.numbers);
     }
   }
   await step(failures, 'prune', () => prune(root, kept));
@@ -311,6 +317,7 @@ async function mirrorProject(
     kept: new Set(),
     index: { id: project.id, name: project.name, documents: [] },
     names: {},
+    numbers: {},
   };
   if (!isSegment(project.id)) {
     result.failures.push(`${project.id}: not usable as a folder name`);
@@ -337,6 +344,7 @@ async function mirrorProject(
     if (mirroredNow) {
       result.index.documents.push(document.id);
       result.names[document.id] = document.name;
+      result.numbers[document.id] = documentNumber(document);
     }
   }
   return result;
