@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 enum ChatScanICloudExport {
   private struct Index: Decodable {
@@ -12,6 +13,8 @@ enum ChatScanICloudExport {
   private struct Manifest: Decodable {
     struct Page: Decodable {
       let blobHash: String
+      struct Source: Decodable { let blobHash: String; let fileName: String }
+      let source: Source?
     }
     let pages: [Page]
   }
@@ -30,7 +33,9 @@ enum ChatScanICloudExport {
 
   // Export owned files only. A reopened scan keeps its last finished copy
   // until it is finished again; Markdown created on the Mac stays beside it.
-  static func publish(source: URL, target: URL, storeID: String) throws -> Int {
+  struct Report { let count: Int; let conflicts: Int }
+
+  static func publish(source: URL, target: URL, storeID: String) throws -> Report {
     let manager = FileManager.default
     let sourceIndex = source.appendingPathComponent("index.json")
     let indexBytes = manager.fileExists(atPath: sourceIndex.path)
@@ -39,7 +44,7 @@ enum ChatScanICloudExport {
     let index = try JSONDecoder().decode(Index.self, from: indexBytes)
 
     var coordinationError: NSError?
-    var result: Result<Int, Error>?
+    var result: Result<Report, Error>?
     let coordinator = NSFileCoordinator(filePresenter: nil)
     let parent = target.deletingLastPathComponent()
     try manager.createDirectory(at: parent, withIntermediateDirectories: true)
@@ -61,6 +66,7 @@ enum ChatScanICloudExport {
         }
 
         var count = 0
+        var conflicts = 0
         for project in index.projects {
           guard validSegment(project.id) else { throw ExportError.invalidPath }
           for id in project.documents {
@@ -87,17 +93,62 @@ enum ChatScanICloudExport {
                 try bytes.write(to: destination, options: .atomic)
               }
             }
-            try writeIfChanged(manifestBytes, to: to.appendingPathComponent("manifest.json"))
-            count += 1
+            for page in manifest.pages {
+              if let original = page.source {
+                guard original.blobHash.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil,
+                      original.fileName.range(of: "^[a-f0-9]{64}\\.(jpg|png|heic|webp|tiff)$", options: .regularExpression) != nil,
+                      original.fileName.hasPrefix(original.blobHash + ".") else { throw ExportError.invalidPath }
+                let originals = to.appendingPathComponent("originals", isDirectory: true)
+                try createDirectory(originals)
+                let destination = originals.appendingPathComponent(original.fileName)
+                try rejectSymlink(destination)
+                if !manager.fileExists(atPath: destination.path) {
+                  let originalSource = from.appendingPathComponent("originals/" + original.fileName)
+                  try rejectSymlink(originalSource)
+                  let bytes = try Data(contentsOf: originalSource)
+                  guard hash(bytes) == original.blobHash else { throw ExportError.invalidPath }
+                  try bytes.write(to: destination, options: .atomic)
+                }
+              }
+            }
+            if try writeOwnedManifest(manifestBytes, folder: to) { count += 1 }
+            else { conflicts += 1 }
           }
         }
         try writeIfChanged(indexBytes, to: root.appendingPathComponent("index.json"))
-        return count
+        return Report(count: count, conflicts: conflicts)
       }
     }
     if let coordinationError { throw coordinationError }
     guard let result else { throw CocoaError(.fileWriteUnknown) }
     return try result.get()
+  }
+
+  private static func hash(_ data: Data) -> String {
+    SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+  }
+
+  // A receipt establishes the last phone-owned version. Unknown legacy edits are preserved too.
+  private static func writeOwnedManifest(_ bytes: Data, folder: URL) throws -> Bool {
+    let manager = FileManager.default
+    let manifest = folder.appendingPathComponent("manifest.json")
+    let receipt = folder.appendingPathComponent(".phone-manifest.sha256")
+    try rejectSymlink(manifest)
+    try rejectSymlink(receipt)
+    let digest = hash(bytes)
+    if manager.fileExists(atPath: manifest.path) {
+      let old = try Data(contentsOf: manifest)
+      let expected = (try? String(contentsOf: receipt, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+      if old != bytes && expected != hash(old) {
+        let conflicts = folder.appendingPathComponent("sync-conflicts", isDirectory: true)
+        try createDirectory(conflicts)
+        try writeIfChanged(bytes, to: conflicts.appendingPathComponent("phone-" + digest + ".json"))
+        return false
+      }
+    }
+    try writeIfChanged(bytes, to: manifest)
+    try writeIfChanged(Data(digest.utf8), to: receipt)
+    return true
   }
 
   private static func writeIfChanged(_ bytes: Data, to destination: URL) throws {

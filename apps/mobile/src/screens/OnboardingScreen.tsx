@@ -127,8 +127,7 @@ function CardPage({
             />
             <Text style={styles.fieldHint}>Leave it blank and we’ll call it “Project 1”.</Text>
             <Text style={styles.syncHint}>
-              Finished scans sync to your iCloud Drive when available so Codex can find them on your Mac.
-              You can turn sync off in Connect your AI.
+              Your scans stay on this iPhone. In Connect your AI, pair over Wi-Fi or choose optional iCloud sync.
             </Text>
           </>
         )}

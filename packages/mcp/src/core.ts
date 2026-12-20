@@ -36,6 +36,9 @@ export type CoreErrorCode =
   | 'not-found'
   | 'manifest-invalid'
   | 'cover-hidden'
+  | 'file-conflict'
+  | 'file-too-large'
+  | 'connection-unavailable'
   | 'internal-error';
 
 export class CoreError extends Error {

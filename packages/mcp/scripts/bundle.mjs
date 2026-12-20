@@ -15,7 +15,7 @@
  * source text and only relative paths.
  */
 import { execFileSync } from 'node:child_process';
-import { rmSync } from 'node:fs';
+import { readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { URL, fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
@@ -46,3 +46,13 @@ await build({
   },
   logLevel: 'warning',
 });
+
+// A worktree may reuse the same pinned dependency store through a symlink.
+// Keep its physical checkout name out of code labels and relative source maps.
+const physicalModules = path.relative(pkg, realpathSync(path.join(pkg, '../../node_modules'))).split(path.sep).join('/');
+if (physicalModules !== '../../node_modules') {
+  for (const name of ['chatscan-mcp.mjs', 'chatscan-mcp.mjs.map']) {
+    const file = path.join(bundle, name);
+    writeFileSync(file, readFileSync(file, 'utf8').split(physicalModules).join('../../node_modules'));
+  }
+}

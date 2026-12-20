@@ -6,7 +6,7 @@
 
 <p align="center"><strong>Scan documents with your phone. Let your own AI read them.</strong></p>
 
-ChatScan is an iPhone app for scanning documents, plus a plugin that lets an
+ChatScan is an iPhone app for scanning documents, plus a plugin that lets a
 compatible AI you already use — such as Codex or Claude — read what you scanned.
 The app saves documents on your iPhone and optionally exports finished scans to
 your own iCloud Drive. No ChatScan account, document backend or AI API key is
@@ -18,7 +18,9 @@ required. What you do with the documents from there is up to you.
 inside projects, and each finished document becomes a folder under **Files →
 On My iPhone → ChatScan**.
 
-**Let your AI read.** Enable **Sync to Mac** in **Connect your AI** and use the same Apple Account with iCloud Drive on your Mac. The companion finds the synced folder automatically. Ask your local AI agent to read the pages in order and save one `transcript.md` beside the document's `manifest.json`.
+**Let your AI read.** Ask your desktop agent to connect your phone, then scan its QR in **Connect your AI → Wi-Fi** and approve a project. Keep ChatScan open while the agent works. Cloud storage is optional; you can instead enable **Sync to Mac** for iCloud Drive or use a copied folder. Ask the agent to read the pages in order and use `save_document_file` to save one `transcript.md` beside `manifest.json`, including returning it to the phone over Wi-Fi.
+
+New libraries keep cloud sync off. New captures retain their original bytes and detail; alternate views keep the same page identity. Recognition, cross-checking and decisions about intentional repeat photos belong to the agent.
 
 For installation, manual transfers and compatible MCP clients, see the
 [connection guide](./docs/agent-mode.md). Read the [privacy policy](./docs/privacy.md).
@@ -46,15 +48,14 @@ pnpm lint
 ```
 
 For the app itself you need Expo (`pnpm --filter @chatscan/mobile start`;
-see `docs/design/capture-flow.md` §6 for driving the simulator). The app has
-not been published to the App Store.
+see `docs/design/capture-flow.md` §6 for driving the simulator). The Wi-Fi connection and source-preservation changes require a rebuilt native app and updated companion; this source tree does not establish availability in an installed or released build.
 
 ## Ground rules
 
 - **Never commit real documents.** Everything under `fixtures/` and
   `apps/mobile/scripts/synthetic/` is synthetic and must stay so.
 - Never commit secrets (`.env*` is git-ignored).
-- Source scans stay unchanged. The plugin writes only derived views and their records under `processing/`.
+- Source scans stay unchanged. The plugin can save requested outputs beside a manifest and derived views under `processing/`; replacing an existing output requires its current hash.
 
 ## Reading pipeline
 

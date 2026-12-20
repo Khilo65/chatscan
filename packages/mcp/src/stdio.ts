@@ -12,6 +12,9 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 
 import { CoreError, resolveRoot } from './core.js';
 import { discoverRoot } from './discovery.js';
+import { LibraryAccess } from './library-access.js';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { SERVER_NAME, SERVER_VERSION, createChatscanServer } from './server.js';
 
 import { existsSync, statSync } from 'node:fs';
@@ -49,6 +52,8 @@ function rootFromArgv(argv: readonly string[]): string | undefined {
     const arg = argv[i] ?? '';
     if (arg === '--root') return argv[i + 1] ?? '';
     if (arg.startsWith('--root=')) return arg.slice('--root='.length);
+    // Optional plugin configuration can be blank on a Wi-Fi-only installation.
+    if (arg === '--optional-root' && argv[i + 1]?.trim()) return argv[i + 1];
   }
   return undefined;
 }
@@ -62,7 +67,16 @@ async function main(): Promise<void> {
       throw new CoreError('root-missing', `sync folder is not a directory: ${root}`);
     }
   }
-  const server = createChatscanServer(root, renderOffThread);
+  const explicit = typeof root === 'string';
+  const access = new LibraryAccess(root, explicit ? {} : { roots: [
+    { id: 'local', root: join(homedir(), 'Documents', 'ChatScan'), storage: 'local' },
+    ...(process.platform === 'darwin' ? [{ id: 'icloud', root: join(homedir(), 'Library', 'Mobile Documents', 'iCloud~app~chatscan~ios', 'Documents', 'ChatScan'), storage: 'icloud' as const }] : []),
+  ] });
+  const server = createChatscanServer(root, renderOffThread, access);
+  server.server.onclose = () => { void access.close(); };
+  const stop = (): void => { void access.close().finally(() => process.exit(0)); };
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
   await server.connect(new StdioServerTransport());
   // stderr only — stdout is the MCP channel.
   console.error(`${SERVER_NAME} v${SERVER_VERSION} ready — sync root: ${typeof root === 'string' ? root : 'automatic discovery'}`);

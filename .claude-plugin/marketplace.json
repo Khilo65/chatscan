@@ -9,8 +9,8 @@
     {
       "name": "chatscan",
       "source": "./",
-      "version": "0.2.2",
-      "description": "Lets your agent read the documents you scan with the ChatScan iOS app: browse projects and documents, open one page at a time — from a folder on your Mac. The app uploads nothing.",
+      "version": "0.3.0",
+      "description": "Read scans and safely save results in ChatScan document folders on your computer, optional iCloud Drive, or a phone paired over local Wi-Fi.",
       "author": {
         "name": "Cruxible Corp.",
         "url": "https://github.com/Khilo65/chatscan"

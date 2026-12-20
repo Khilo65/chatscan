@@ -22,6 +22,7 @@
         ]
       },
       "infoPlist": {
+        "NSLocalNetworkUsageDescription": "ChatScan connects to a computer you pair with to share the project you choose over your local Wi-Fi.",
         "UIFileSharingEnabled": true,
         "LSSupportsOpeningDocumentsInPlace": true,
         "RCTAsyncStorageExcludeFromBackup": false,

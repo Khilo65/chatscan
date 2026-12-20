@@ -36,6 +36,6 @@
     "start": "expo start",
     "ios": "expo run:ios",
     "build": "tsc --noEmit",
-    "test": "node scripts/validate-manifest.mjs --selfcheck && node scripts/validate-sync-folder.mjs --selfcheck"
+    "test": "node scripts/validate-manifest.mjs --selfcheck && node scripts/validate-sync-folder.mjs --selfcheck && node scripts/test-source-preservation.mjs"
   }
 }

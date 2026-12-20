@@ -47,6 +47,18 @@ export interface StoredPage {
    * drafts point here even when the primary JPEG is already the original.
    */
   original?: StoredPageOriginal;
+  /** Byte-exact captured/imported source; compatible JPEG may be a separate working view. */
+  source?: StoredPageSource;
+}
+
+export interface StoredPageSource {
+  blobHash: string;
+  fileName: string;
+  mime: string;
+  width: number;
+  height: number;
+  orientation?: number;
+  localUri: string;
 }
 
 /** App-local pointer to the retained original of a StoredPage (not in the manifest). */

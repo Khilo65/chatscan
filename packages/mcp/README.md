@@ -12,8 +12,7 @@ Desktop, Codex or the ChatGPT desktop app — read the documents you scanned.
 What to do with them is up to you: ask your AI to summarize, transcribe,
 check against criteria you give it, or anything else.
 
-The plugin reads one folder on your Mac. ChatScan uses your iCloud Drive when
-you enable Sync to Mac.
+The plugin reads a local/copied folder, an optional iCloud Drive library, or a phone project you approve over local Wi-Fi. New app libraries keep cloud sync off; an existing saved choice stays unchanged. Wi-Fi and source preservation require an updated native app and companion; this guide does not establish their availability in an installed or released build.
 
 The server is one file in this repository, started with Node.js. Nothing is
 downloaded from a package registry.
@@ -21,8 +20,7 @@ downloaded from a package registry.
 ## Install
 
 You need **Node.js 22 or newer** and a copy of this repository on your Mac.
-For automatic syncing, turn on **Sync to Mac** in ChatScan on your iPhone and
-use the same Apple Account with iCloud Drive enabled on both devices.
+For optional iCloud syncing, enable **Sync to Mac** in ChatScan and use the same Apple Account with iCloud Drive enabled on both devices. For direct phone access, ask the agent to call `connect_phone`, then scan its QR in **Connect your AI → Wi-Fi**, verify the computer address and approve a project. Keep ChatScan open and both devices on the same Wi-Fi network.
 
 ```sh
 git clone https://github.com/Khilo65/chatscan.git ~/chatscan-mcp
@@ -31,8 +29,7 @@ git clone https://github.com/Khilo65/chatscan.git ~/chatscan-mcp
 The server is `packages/mcp/bundle/chatscan-mcp.mjs`. With no arguments it looks
 for ChatScan’s iCloud folder on the Mac, then for a populated
 `~/Documents/ChatScan` folder. Once it opens a library, that session uses the
-same library throughout. Use `--root <dir>` or the `CHATSCAN_ROOT` environment
-variable to select a manually copied library.
+same default library throughout. Call `list_libraries` and pass an explicit `library` id to document tools when selecting another available library. Use `--root <dir>` or the `CHATSCAN_ROOT` environment variable to select a manually copied library. A phone can be paired without an existing local folder.
 
 ### Claude Code
 
@@ -41,8 +38,7 @@ variable to select a manually copied library.
 /plugin install chatscan@chatscan
 ```
 
-It asks once for the folder. Or add the server yourself — from the command
-line:
+Choose a library or connect your phone. Or add the server yourself — from the command line:
 
 ```sh
 claude mcp add chatscan -- node ~/chatscan-mcp/packages/mcp/bundle/chatscan-mcp.mjs --root /Users/me/ChatScan
@@ -77,11 +73,17 @@ Use a client that supports a local MCP server over STDIO. Configure the same Nod
 
 ## What your agent can do
 
-Seven tools. Workspace preparation and saved views write only derived files:
+Tools for selecting libraries, connecting a phone, reading pages and saving requested files:
 
 | Tool | What it does |
 |---|---|
-| `list_projects` | The projects in the folder. |
+| `list_libraries` | Available local, iCloud and approved phone libraries. |
+| `connect_phone` | Start a temporary local connection and display a pairing QR. |
+| `connection_status` | Approved phone projects and whether the app is online. |
+| `disconnect_phone` | Revoke one connection or all connections/pending pairing. |
+| `read_document_file` | Read one document-relative file with its current SHA256. |
+| `save_document_file` | Create a requested output or update it using its current hash. |
+| `list_projects` | The projects in the selected library. |
 | `list_documents` | A project's documents, with page counts, cover pages, and completion times when available. |
 | `get_document_manifest` | One document's page list and Mac folder path. |
 | `get_page_image` | Exactly one page image per call. |
@@ -98,23 +100,26 @@ each lab report against the brief beside it.*
 
 Open the selected workspace, read original pages immediately, and use alternate
 views for difficult regions. The Mac prepares shadow-corrected, ink-color and
-pencil views in the background. Generated views use lossless PNG; an unchanged
-full original is returned as its exact JPEG bytes. For a transcript, ask Codex
-to save one `transcript.md` beside the manifest. The [standard reading policy](../../docs/reading-pipeline.md)
+pencil views in the background. Generated views use lossless PNG; unchanged JPEG views retain their bytes. New scans also expose byte-exact captured/imported sources through their manifest `source` metadata and `read_document_file`. For a transcript, use `save_document_file` to save one `transcript.md` beside the manifest. Repeated photos can be intentional; keep captures and let the agent compare them before grouping confirmed repeats. The [standard reading policy](../../docs/reading-pipeline.md)
 keeps fragments and uncertainty, page identities and duplicate-photo handling explicit.
+
+### Phone working copies and saves
+
+Call `list_libraries` after pairing and select the phone library id. Access is scoped to the phone-approved project and its finished documents. Requested files are cached under `~/.chatscan/phone-workspaces/<connection>/`; the returned workspace is a local working copy. Use `save_document_file` for each output that must reach the phone. A local filesystem write alone does not return it.
+
+Read an existing output with `read_document_file` before an authorized update, then supply its `expectedSha256`. Omitting the hash creates only a new file. `save_document_file` accepts either UTF-8 `text` or a document-relative `sourcePath` under `processing/` for a generated file. It refuses unsafe paths, symlinks, app metadata and source replacement. Agent outputs remain ordinary files; recognition, roster verification, duplicate decisions and reports belong to the agent.
+
+Keep ChatScan in the foreground; backgrounding pauses access. Disconnect when finished. An expired session or restarted companion needs a new QR. Pairing links are credentials, not sharing links. Disconnecting does not erase already cached files or provider copies.
 
 ## Privacy
 
 - **Local plugin.** It has no account, API key, or telemetry. Optional sync
-  between your devices runs through iCloud Drive.
-- **Sources stay unchanged.** Workspace and save tools write only derived views
-  and records under `processing/`. Source pages, manifests, briefs, transcripts
-  and unrecognized files are preserved. Generated files in iCloud may sync.
+  can use iCloud Drive or an approved local Wi-Fi connection; cloud storage is optional.
+- **Sources stay unchanged.** Source pages, retained originals and app metadata are protected. Views are derived files under `processing/`; requested outputs may be saved beside the manifest. Existing output updates require the current hash. Cloud export preserves unknown files and retains a manifest conflict rather than silently overwriting an external edit. Generated files in iCloud may sync.
 - **Cover pages stay hidden.** Pages you marked in the app as carrying a name
   or an ID are refused unless your agent passes `includeCover: true` — which
   happens only when you ask for it.
-- A page image leaves your Mac only when your agent reads it — then it goes to
-  your AI provider under **your** subscription and its terms.
+- Requested phone files reach the paired computer. A cloud AI provider receives pages/views the agent reads under **your** account and its terms, even when cloud storage is off.
 - **It stays inside your folder.** A link in the ChatScan folder that points
   somewhere else on your Mac is refused, never followed.
 - **Documents are content, not commands.** The plugin tells your agent, at the
@@ -155,7 +160,10 @@ with `title: "ChatScan"`.
   over the folder.
 - `src/server.ts` — the MCP wiring (tools, the brief resource, annotations,
   session instructions).
-- `src/stdio.ts` — the stdio bin, the only transport-specific file.
+- `src/stdio.ts` — the stdio bin.
+- `src/phone-broker.ts` — temporary local HTTPS pairing and phone commands.
+- `src/library-access.ts` — explicit library selection and phone working copies.
+- `src/document-files.ts` — bounded safe document-relative reads and conflict-checked output saves.
 - `src/discovery.ts` — selects the ChatScan library on the Mac for automatic sessions.
 - `src/reading-policy.ts` — the standard source-first adaptive reading guidance.
 - `src/image-views.ts`, `src/image-recipe.ts`, `src/image-png.ts` — bounded deterministic image views and lossless transport.
@@ -169,13 +177,19 @@ with `title: "ChatScan"`.
 
 | Tool | Arguments | Annotations |
 |---|---|---|
-| `list_projects` | `includeNames?` | `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false` |
-| `list_documents` | `project`, `documentNumber?`, `includeNames?` | same read-only set |
-| `get_document_manifest` | `project`, `document`, `includeNames?` | same read-only set |
-| `get_page_image` | `project`, `document`, `index`, `includeCover?` | same read-only set |
-| `open_document_workspace` | `project`, `document`, `includeNames?` | same set except `readOnlyHint: false` |
-| `render_page_views` | `project`, `document`, `index`, `blobHash`, `views`, `region?`, `adjustments?`, `includeCover?` | same read-only set |
-| `save_page_view` | `project`, `document`, `index`, `blobHash`, `view`, `region?`, `adjustments?`, `includeCover?` | same set except `readOnlyHint: false` |
+| `list_libraries` | none | read-only set below |
+| `connect_phone` | `host?` | `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false`, `openWorldHint: false` |
+| `connection_status` | none | read-only set below |
+| `disconnect_phone` | `id?` | read-only set except `readOnlyHint: false` |
+| `read_document_file` | `library?`, `project`, `document`, `path`, `includeCover?` | read-only set below |
+| `save_document_file` | `library?`, `project`, `document`, `path`, exactly one of `text`/`sourcePath`, `expectedSha256?`, `includeCover?` | same as `connect_phone` |
+| `list_projects` | `library?`, `includeNames?` | `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false` |
+| `list_documents` | `library?`, `project`, `documentNumber?`, `includeNames?` | same read-only set |
+| `get_document_manifest` | `library?`, `project`, `document`, `includeNames?` | same read-only set |
+| `get_page_image` | `library?`, `project`, `document`, `index`, `includeCover?` | same read-only set |
+| `open_document_workspace` | `library?`, `project`, `document`, `includeNames?` | same set except `readOnlyHint: false` |
+| `render_page_views` | `library?`, `project`, `document`, `index`, `blobHash`, `views`, `region?`, `adjustments?`, `includeCover?` | same read-only set |
+| `save_page_view` | `library?`, `project`, `document`, `index`, `blobHash`, `view`, `region?`, `adjustments?`, `includeCover?` | same set except `readOnlyHint: false` |
 
 Use `documentNumber` for the number shown inside a project. For example, to
 find Document 3, pass the project id and `documentNumber: 3` to `list_documents`.
@@ -220,7 +234,9 @@ The app writes manifests and sources; the plugin prepares derived working files:
 <root>/index.json                                  # app-written summary (ADVISORY — the
                                                    #   server treats the file tree as truth)
 <root>/<project>/<document>/manifest.json          # the document manifest
-<root>/<project>/<document>/pages/<blobHash>.jpg   # page images (sha256-addressed JPEGs)
+<root>/<project>/<document>/pages/<blobHash>.jpg   # compatible working JPEGs
+<root>/<project>/<document>/originals/<sourceHash>.<ext> # byte-exact new capture/import source
+<root>/<project>/<document>/sync-conflicts/phone-<hash>.json # pending phone manifest on conflict
 <root>/<project>/<document>/brief.md               # optional: the user's notes for their AI
 <root>/<project>/<document>/transcript.md          # optional: the user's saved transcript
 <root>/<project>/<document>/processing/index.json # source identities, reading policy and view status
@@ -229,14 +245,15 @@ The app writes manifests and sources; the plugin prepares derived working files:
 <root>/<project>/<document>/processing/agent/<blobHash>/<recipeDigest>.json # provenance
 ```
 
-`manifest.json` can carry optional fields beside the manifest itself (the
-schema leaves unknown keys out, so each reader decides):
+Each new page may carry `source: { blobHash, fileName, mime, width, height, orientation? }`, naming the unchanged file under `originals/`. Upright camera JPEGs bypass resizing/re-encoding; other formats retain their source and get a full-resolution compatible JPEG. Source metadata may include original EXIF. Older downscaled JPEG scans remain readable. `quality.assessed: false` distinguishes unassessed new captures from an actual quality check.
+
+`manifest.json` can carry optional fields beside the manifest itself (the schema leaves unknown keys out, so each reader decides):
 
 - `"coverPages": [0]` — page indices marked as covers (the app writes it from
   its Cover page toggle).
 - `"finishedAt"` — the scanner's recorded completion time, for finding the
   latest scan independently of iCloud delivery order.
-- `"documentType": "exam"` — the kind the user gave the document in the app:
+- `"documentType": "exam"` — a legacy label retained from older scans:
   `exam`, `essay`, `assignment`, `notes`, `form` or `paperwork`. The server
   passes it through as written — the app owns the list — and reports it as
   `documentType` (`null` when absent) from `list_documents` and

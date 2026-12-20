@@ -28,7 +28,9 @@ export function buildDocumentManifest(
       mime: page.mime,
       width: page.width,
       height: page.height,
-      quality: { gate: 'pass' },
+      quality: { gate: 'pass', ...(page.source ? { assessed: false } : {}) },
+      ...(page.source ? { source: { blobHash: page.source.blobHash, fileName: page.source.fileName, mime: page.source.mime,
+        width: page.source.width, height: page.source.height, ...(page.source.orientation ? { orientation: page.source.orientation } : {}) } } : {}),
     })),
   };
 }

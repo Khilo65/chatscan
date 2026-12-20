@@ -33,6 +33,7 @@ import React, { useEffect } from 'react';
 import { View } from 'react-native';
 import { preloadIconFont } from './components/Icon';
 import { CaptureStoreProvider, useCaptureStore } from './lib/store';
+import { installWifiLifecycle } from './lib/wifi';
 import { CameraScreen } from './screens/CameraScreen';
 import { ConnectAiScreen } from './screens/ConnectAiScreen';
 import { DebugDocumentScreen } from './screens/DebugDocumentScreen';
@@ -140,6 +141,7 @@ function Navigator(): React.JSX.Element | null {
 }
 
 export default function App(): React.JSX.Element {
+  useEffect(() => installWifiLifecycle(), []);
   // Ionicons renders nothing until its font is loaded — load it before the
   // first screen paints instead of on the first icon's mount.
   useEffect(() => {

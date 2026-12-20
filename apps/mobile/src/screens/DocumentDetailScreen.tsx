@@ -117,7 +117,7 @@ export function DocumentDetailScreen({ navigation, route }: Props): React.JSX.El
   }
 
   function pageUri(page: StoredPage): string {
-    return variant === 'original' ? (page.original?.localUri ?? page.localUri) : page.localUri;
+    return variant === 'original' ? (page.source?.localUri ?? page.original?.localUri ?? page.localUri) : page.localUri;
   }
 
   async function share(): Promise<void> {
@@ -126,7 +126,12 @@ export function DocumentDetailScreen({ navigation, route }: Props): React.JSX.El
     try {
       const pdfPages: PdfPage[] = [];
       for (const page of pages) {
-        pdfPages.push({ jpeg: await new File(pageUri(page)).bytes(), width: page.width, height: page.height });
+        // PDFs require upright JPEG bytes, even when the selected source is HEIC/PNG.
+        const originalJpeg = page.source
+          ? (page.source.mime === 'image/jpeg' && (page.source.orientation ?? 1) === 1 ? page.source.localUri : undefined)
+          : page.original?.localUri;
+        const jpegUri = variant === 'original' ? (originalJpeg ?? page.localUri) : page.localUri;
+        pdfPages.push({ jpeg: await new File(jpegUri).bytes(), width: page.width, height: page.height });
       }
       const dir = new Directory(Paths.cache, 'exports');
       if (!dir.exists) dir.create({ intermediates: true });
@@ -141,7 +146,7 @@ export function DocumentDetailScreen({ navigation, route }: Props): React.JSX.El
       // Preferred form failed (e.g. a page file could not be read): offer the
       // first page image instead of nothing.
       try {
-        await Sharing.shareAsync(pageUri(firstPage), { mimeType: 'image/jpeg', dialogTitle: doc.name });
+        await Sharing.shareAsync(pageUri(firstPage), { mimeType: variant === 'original' ? (firstPage.source?.mime ?? firstPage.mime) : firstPage.mime, dialogTitle: doc.name });
       } catch {
         Alert.alert('Could not share', String(err));
       }
@@ -180,7 +185,7 @@ export function DocumentDetailScreen({ navigation, route }: Props): React.JSX.El
 
         {pages.length > 0 ? (
           <>
-            {pages.some((page) => page.original !== undefined && page.original.blobHash !== page.blobHash) && (
+            {pages.some((page) => (page.source !== undefined && page.source.blobHash !== page.blobHash) || (page.original !== undefined && page.original.blobHash !== page.blobHash)) && (
               <View style={styles.switchRow}>
                 <SegmentedControl
                   segments={VARIANTS}

@@ -229,23 +229,29 @@ describe('MCP server wiring (annotations, tools, resources)', () => {
     return client;
   }
 
-  it('marks only the workspace and saved-view tools as writing files', async () => {
+  it('announces browsing, safe result saves and explicit phone connection tools', async () => {
     const client = await connectedClient(FIXTURE_ROOT);
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual([
+      'connect_phone',
+      'connection_status',
+      'disconnect_phone',
       'get_document_manifest',
       'get_page_image',
       'list_documents',
+      'list_libraries',
       'list_projects',
       'open_document_workspace',
+      'read_document_file',
       'render_page_views',
+      'save_document_file',
       'save_page_view',
     ]);
     for (const tool of tools) {
       expect(tool.annotations, tool.name).toEqual({
-        readOnlyHint: !['open_document_workspace', 'save_page_view'].includes(tool.name),
+        readOnlyHint: !['connect_phone', 'disconnect_phone', 'open_document_workspace', 'save_document_file', 'save_page_view'].includes(tool.name),
         destructiveHint: false,
-        idempotentHint: true,
+        idempotentHint: !['connect_phone', 'save_document_file'].includes(tool.name),
         openWorldHint: false,
       });
     }
@@ -471,12 +477,12 @@ describe('the committed bundle runs on its own, over real stdio', () => {
       : path.join(home, 'Documents', 'ChatScan');
     const client = new Client({ name: 'discovery-test', version: '0.0.0' });
     await client.connect(new StdioClientTransport({
-      command: process.execPath, args: [BUNDLE], env: { HOME: home, USERPROFILE: home }, stderr: 'ignore',
+      command: process.execPath, args: [BUNDLE, '--optional-root', ''], env: { HOME: home, USERPROFILE: home }, stderr: 'ignore',
     }));
     try {
       const pending = await client.callTool({ name: 'list_projects', arguments: {} });
       expect(pending.isError).toBe(true);
-      expect((pending.content?.[0] as { text: string }).text).toContain('Waiting for your first ChatScan export');
+      expect((pending.content?.[0] as { text: string }).text).toContain('connect_phone');
       await mkdir(path.dirname(autoRoot), { recursive: true });
       await cp(FIXTURE_ROOT, autoRoot, { recursive: true });
       const available = await client.callTool({ name: 'list_projects', arguments: {} });
@@ -521,12 +527,18 @@ describe('the committed bundle runs on its own, over real stdio', () => {
 
       const { tools } = await client.listTools();
       expect(tools.map((tool) => tool.name).sort()).toEqual([
+        'connect_phone',
+        'connection_status',
+        'disconnect_phone',
         'get_document_manifest',
         'get_page_image',
         'list_documents',
+        'list_libraries',
         'list_projects',
         'open_document_workspace',
+        'read_document_file',
         'render_page_views',
+        'save_document_file',
         'save_page_view',
       ]);
 

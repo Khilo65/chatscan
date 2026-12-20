@@ -105,6 +105,12 @@ function validateDocument(dir, label, { hash }, errors, warnings, tally) {
     else if (hash && sha256(file) !== page.blobHash) {
       errors.push(`${label}: page ${page.index} does not hash to its name: pages/${page.blobHash}.jpg`);
     }
+    if (page.source) {
+      const original = path.join(dir, 'originals', page.source.fileName);
+      if (!existsSync(original)) errors.push(`${label}: page ${page.index} retained source is missing: originals/${page.source.fileName}`);
+      else if (statSync(original).size === 0) errors.push(`${label}: page ${page.index} retained source is empty`);
+      else if (hash && sha256(original) !== page.source.blobHash) errors.push(`${label}: page ${page.index} retained source does not hash to its name`);
+    }
   }
   if (existsSync(pagesDir)) {
     for (const name of readdirSync(pagesDir)) {

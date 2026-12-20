@@ -1,21 +1,26 @@
 # Agent mode — let your own AI read your ChatScan documents
 
-ChatScan saves your scans on your iPhone and optionally exports finished documents to your own iCloud Drive. A local MCP companion lets a compatible AI on your Mac read those pages. The AI uses your own account; ChatScan does not provide transcription itself.
+ChatScan saves scans on your iPhone. A local MCP companion lets a compatible desktop AI access an approved project over Wi-Fi, an optional iCloud Drive export, or a copied folder. The AI uses your own account; ChatScan organizes files rather than performing transcription, identity checks or duplicate adjudication. Wi-Fi and source preservation require an updated native app and companion; these instructions describe this source version, not availability in an installed build.
 
-Each document has one folder containing `manifest.json` and its ordered page images. Ask your local agent to save one `transcript.md` beside that manifest. It needs file-writing access to save the transcript. The companion can prepare and save derived views under `processing/`; it preserves the source pages and existing transcripts.
+Each document has one folder containing `manifest.json` and its ordered page images. New captures retain the captured/imported source bytes under `originals/`, with source metadata in each page's manifest entry; existing scans remain readable. Compatible JPEG working images stay under `pages/`. Ask the agent to use `save_document_file` for one `transcript.md` beside the manifest. Existing output files require their current hash to update. Derived views stay under `processing/` and refer to the same page.
 
-## Step 1 — Sync your scans to your Mac
+## Step 1 — Choose how to connect
 
-With iCloud Drive enabled on your iPhone and Mac under the same Apple Account,
-ChatScan exports finished scans to iCloud Drive. New installs turn sync on
-when you tap **Start scanning**. If you're upgrading an existing library, open
-**Connect your AI** and turn on **Sync to Mac** once. That switch also shows
-whether export has succeeded or needs a retry.
+### Local Wi-Fi
 
-Codex's ChatScan plugin can find the iCloud folder automatically. After you
-install it, finish a scan and ask Codex to transcribe your latest document.
-Allow time for Apple to sync the pages if the Mac sees the document before all
-of its images are available.
+1. Ask the desktop agent to call `connect_phone` and display its pairing QR.
+2. On the same Wi-Fi network, open **ChatScan → Connect your AI → Wi-Fi**, scan the computer QR, check its address, choose a project and tap **Allow selected project**.
+3. Keep ChatScan open. Ask the agent to call `list_libraries`, select the phone library and pass its `library` id when reading or saving that project's documents.
+
+No cloud storage is required. Backgrounding the app pauses access. Disconnect from the app or agent when finished. If the session expires or the companion restarts, generate a new QR and pair again. Pairing links are temporary credentials; do not share them.
+
+Requested files are cached on the computer under `~/.chatscan/phone-workspaces/<connection>/`. This is a working copy: saving locally does not save back to the phone. Use `save_document_file` to return each result. Disconnecting stops new access and does not erase files already received by the computer or AI provider.
+
+### Optional iCloud Drive
+
+New libraries start with **Sync to Mac** off. Existing libraries retain their saved choice. Enable it in **Connect your AI** if you want finished scans exported to iCloud Drive, using the same Apple Account with iCloud Drive on both devices. The companion discovers the folder automatically. Allow time for Apple to deliver all pages. Turning sync off stops new exports; existing iCloud copies remain.
+
+A changed cloud manifest is preserved rather than silently replaced; the pending phone version is kept under `sync-conflicts/` and the app reports a conflict. Agent-created files are preserved.
 
 ### Manual transfer
 
@@ -25,17 +30,18 @@ called `ChatScan` holding your finished documents:
 ```
 ChatScan/index.json                      names of your projects and documents (a summary)
 ChatScan/<project>/<document>/manifest.json      which pages the document has
-ChatScan/<project>/<document>/pages/<hash>.jpg   the page images
+ChatScan/<project>/<document>/pages/<hash>.jpg   compatible page images
+ChatScan/<project>/<document>/originals/<hash>.<ext>  new captures' retained sources
 ```
 
 Copy that `ChatScan` folder to your Mac — into iCloud Drive, or across a
 cable with Finder. Only documents you have **finished** are in it; a document
 you are still scanning is not, and one you reopen with "Scan more pages" is
-withdrawn until you finish it again.
+kept at its last finished version until you finish it again.
 
 Notes:
 
-- Use manual transfer when iCloud sync is off or unavailable.
+- Use manual transfer when Wi-Fi access and optional iCloud sync are unavailable.
 - Folders are named by id (`project-001`, `doc-001`; older documents keep
   `exam-001`), so that renaming a document never changes the path your AI
   already knows. The names you typed are in `index.json`.
@@ -55,7 +61,7 @@ Notes:
 
 You need **Node.js 22 or newer** and a copy of this repository on your Mac.
 The plugin is one file in it, `packages/mcp/bundle/chatscan-mcp.mjs`, and it
-discovers the synced folder automatically. Use `--root` to choose a manual copy.
+discovers local/iCloud libraries or pairs with the phone. Use `--root` to choose a manual copy.
 
 ```sh
 git clone https://github.com/Khilo65/chatscan.git ~/chatscan-mcp
@@ -68,7 +74,7 @@ git clone https://github.com/Khilo65/chatscan.git ~/chatscan-mcp
 /plugin install chatscan@chatscan
 ```
 
-It asks once for the folder and starts the server itself. Without the plugin,
+It starts the server; choose a library or connect your phone. Without the plugin,
 add it by hand — from the command line:
 
 ```sh
@@ -123,20 +129,21 @@ document:
 The agent opens the selected workspace and starts with original page images.
 Alternate views prepare on the Mac in the background. It can crop, zoom or
 adjust a difficult region, comparing the results with the original. These are
-views of the same page, not extra pages. Codex saves one `transcript.md` beside
-the manifest using its local file tools, in manifest order, with uncertain text
-marked and confirmed duplicate photos referenced without counting them twice.
-Confirm any cover pages you want included. Writing a transcript uses the
-document folder's local permissions. See [the reading pipeline](reading-pipeline.md).
+views of the same page, not extra pages. Save one `transcript.md` beside the manifest with `save_document_file`, in manifest order, with uncertain text and its exact page/region marked. Repeated photos may be intentional: keep every capture and let the agent compare evidence before grouping confirmed repeats. For attendance, verify readable identities against the authorized roster and flag unresolved entries rather than guessing. Confirm any cover pages you want included. See [the reading pipeline](reading-pipeline.md).
 
 ## What your agent can do
 
-Seven tools; workspace preparation and saved views write only derived files (the full table with annotations is
-in [`packages/mcp/README.md`](../packages/mcp/README.md)):
+Connection, reading and file tools (arguments and annotations are in [`packages/mcp/README.md`](../packages/mcp/README.md)). Document tools accept an optional `library` id; select it explicitly when more than one library is available:
 
 | Tool | What it does |
 |---|---|
-| `list_projects` | The projects in the folder. |
+| `list_libraries` | Available local, iCloud and approved phone libraries. |
+| `connect_phone` | A temporary pairing QR for the phone. |
+| `connection_status` | Approved projects and connection state. |
+| `disconnect_phone` | Revoke a connection or all current pairing/access. |
+| `read_document_file` | Read one document-relative file and its current hash. |
+| `save_document_file` | Create a requested result or update it using its current hash. |
+| `list_projects` | The projects in the selected library. |
 | `list_documents` | A project's documents, with their type, page counts and which pages are covers. |
 | `get_document_manifest` | One document's manifest. |
 | `get_page_image` | Exactly one page image per call. |
@@ -153,9 +160,7 @@ placed beside a document.
   other personal details in the app (document → **Cover page**). The plugin refuses to serve them
   unless your agent passes `includeCover: true`, and the tool's error says
   exactly that — so it happens only when you ask for it.
-- **Source preservation.** The plugin writes only derived files under
-  `processing/`; sources, manifests, briefs and existing transcripts are preserved.
-  Generated views in iCloud Drive may sync to your other devices.
+- **Source preservation.** Source pages, originals and app metadata cannot be overwritten through the file tools. Requested results use safe relative paths; updates require `expectedSha256` from `read_document_file`. Ordinary output files remain in the document folder. Generated files in iCloud Drive may sync to your other devices.
 - **Nothing in the folder leads outside it.** The plugin reads only inside
   your ChatScan folder. A link in the folder — a page, a manifest, or a
   document folder pointing somewhere else on your Mac — is refused, never
@@ -173,9 +178,9 @@ placed beside a document.
 
 In practice:
 
-- The app has no account, no server and no network code for your documents.
-- A page image leaves your Mac only when your agent reads it — then it goes to
-  your AI provider under **your** subscription and **its** terms.
+- There is no ChatScan account or hosted document backend.
+- With Wi-Fi pairing, the approved computer receives requested files over a temporary local encrypted connection and keeps a working copy. No iCloud upload is needed.
+- A cloud AI provider receives the pages/views your agent reads under **your** account and **its** terms. Local storage does not make cloud-model reading offline.
 - Pages you marked as covers are not sent unless you ask.
 
 ## What agent mode is for — and is not

@@ -13,8 +13,19 @@ export const PageQuality = z.object({
   glare: z.boolean().optional(),
   lowText: z.boolean().optional(),
   gate: QualityGate,
+  /** Absent in legacy manifests; false means no automated quality assessment ran. */
+  assessed: z.boolean().optional(),
 });
 export type PageQuality = z.infer<typeof PageQuality>;
+
+export const CapturedSource = z.object({
+  blobHash: Sha256Hex,
+  fileName: z.string().regex(/^[a-f0-9]{64}\.(jpg|png|heic|webp|tiff)$/),
+  mime: z.string().min(1),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  orientation: z.number().int().min(1).max(8).optional(),
+}).refine((source) => source.fileName.startsWith(source.blobHash + '.'), 'source filename must match its content hash');
 
 /** One captured page as the phone emits it. */
 export const CapturedPage = z.object({
@@ -24,6 +35,7 @@ export const CapturedPage = z.object({
   width: z.number().int().positive(),
   height: z.number().int().positive(),
   quality: PageQuality,
+  source: CapturedSource.optional(),
 });
 export type CapturedPage = z.infer<typeof CapturedPage>;
 

@@ -21,9 +21,8 @@
  * user's AI keeps beside a document is keyed by its folder, so a folder must
  * survive a rename. Display names live in index.json only.
  *
- * The mirror owns just index.json, manifest.json and pages/*.jpg. It never
- * deletes or modifies a hidden (dot) entry — other tools on the Mac may keep
- * their own files there —,
+ * The mirror owns index.json, manifest.json, its hidden ownership receipts and
+ * content-addressed pages/originals. Other hidden entries belong to other tools; it
  * never touches brief.md or any other file it did not write, and never writes
  * outside ChatScan/. A folder the store no longer mirrors therefore loses
  * only its mirror-owned files and is removed only when nothing else remains.
@@ -39,6 +38,7 @@
  * Failures never reach the app: mirrorSyncFolder rejects with everything that
  * went wrong and the caller logs it.
  */
+import * as Crypto from 'expo-crypto';
 import { CaptureManifest } from '@chatscan/schema';
 import { requireOptionalNativeModule } from 'expo';
 import { Directory, File, Paths } from 'expo-file-system';
@@ -96,7 +96,7 @@ interface ProjectMirror {
 }
 
 let chain: Promise<void> = Promise.resolve();
-export type ICloudSyncStatus = 'syncing' | 'waiting' | 'exported' | 'partial' | 'unavailable' | 'failed';
+export type ICloudSyncStatus = 'syncing' | 'waiting' | 'exported' | 'partial' | 'unavailable' | 'failed' | 'conflict';
 
 interface MirrorRequest {
   state: MirrorState;
@@ -105,7 +105,7 @@ interface MirrorRequest {
 }
 
 const iCloud = requireOptionalNativeModule<{
-  exportLibrary(storeId: string): Promise<'waiting' | 'exported' | 'unavailable'>;
+  exportLibrary(storeId: string): Promise<'waiting' | 'exported' | 'unavailable' | 'conflict'>;
 }>('ChatScanICloud');
 
 let latest: MirrorRequest | null = null;
@@ -133,7 +133,7 @@ export function mirrorSyncFolder(request: MirrorRequest): Promise<void> {
         requested.reportICloudStatus('syncing');
         const status = iCloud ? await iCloud.exportLibrary(requested.state.storeId) : 'unavailable';
         if (failures.length > 0 && status !== 'unavailable') {
-          requested.reportICloudStatus(status === 'exported' ? 'partial' : 'failed');
+          requested.reportICloudStatus(status === 'conflict' || failures.some((failure) => failure.includes('manifest was edited outside')) ? 'conflict' : status === 'exported' ? 'partial' : 'failed');
         } else {
           requested.reportICloudStatus(status);
         }
@@ -201,7 +201,7 @@ function isHidden(entry: Directory | File): boolean {
 }
 
 function isPageFile(entry: Directory | File): entry is File {
-  return entry instanceof File && !isHidden(entry) && entry.name.endsWith('.jpg');
+  return entry instanceof File && !isHidden(entry) && /^[a-f0-9]{64}\.jpg$/.test(entry.name);
 }
 
 function isDocumentFolder(dir: Directory): boolean {
@@ -340,8 +340,8 @@ async function mirrorProject(
     const mirroredNow = await step(result.failures, label, () =>
       mirrorDocument(projectDir, mirroredDocument, session),
     );
-    // The index describes the tree: only a document this pass confirmed.
-    if (mirroredNow) {
+    // Keep a preserved prior manifest discoverable when this pass reports a conflict.
+    if (mirroredNow || new File(projectDir, document.id, 'manifest.json').exists) {
       result.index.documents.push(document.id);
       result.names[document.id] = document.name;
       result.numbers[document.id] = documentNumber(document);
@@ -373,6 +373,7 @@ async function mirrorDocument(
   }
 
   const dir = new Directory(projectDir, mirrored.document.id);
+  const originalsDir = new Directory(dir, 'originals');
   const pagesDir = new Directory(dir, 'pages');
   const pageFiles = new Set<string>();
   const copies: Array<{ source: File; target: File; stale: boolean }> = [];
@@ -382,16 +383,43 @@ async function mirrorDocument(
     if (!source.exists) throw new Error(`page file missing on disk: ${page.localUri}`);
     pageFiles.add(target.name);
     copies.push({ source, target, stale: !target.exists || target.size !== source.size });
+    if (page.source) {
+      const original = new File(page.source.localUri);
+      if (!original.exists) throw new Error('retained source file is missing');
+      const retained = new File(originalsDir, page.source.fileName);
+      copies.push({ source: original, target: retained, stale: !retained.exists || retained.size !== original.size });
+    }
   }
 
   dir.create({ intermediates: true, idempotent: true });
   pagesDir.create({ intermediates: true, idempotent: true });
+  originalsDir.create({ intermediates: true, idempotent: true });
   for (const { source, target, stale } of copies) {
     if (stale) await source.copy(target, { overwrite: true });
   }
 
-  await writeIfChanged(new File(dir, 'manifest.json'), serialize(manifest));
+  await writeOwnedManifest(dir, serialize(manifest));
   deletePageFiles(pagesDir, pageFiles);
+}
+
+/** Preserve externally edited manifests, with the pending phone version beside them. */
+async function writeOwnedManifest(dir: Directory, content: string): Promise<void> {
+  const file = new File(dir, 'manifest.json');
+  const receipt = new File(dir, '.phone-manifest.sha256');
+  const digest = async (value: string): Promise<string> => Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, value);
+  const hash = await digest(content);
+  if (file.exists) {
+    const old = await file.text();
+    const expected = receipt.exists ? (await receipt.text()).trim() : null;
+    if (old !== content && (expected === null || expected !== await digest(old))) {
+      const conflicts = new Directory(dir, 'sync-conflicts');
+      conflicts.create({ intermediates: true, idempotent: true });
+      await writeIfChanged(new File(conflicts, `phone-${hash}.json`), content);
+      throw new Error('document manifest was edited outside the app; both versions retained in sync-conflicts');
+    }
+  }
+  await writeIfChanged(file, content);
+  await writeIfChanged(receipt, hash);
 }
 
 /** Delete the page files of `pagesDir` that `keep` does not name. */
@@ -408,12 +436,18 @@ function deleteIfEmpty(dir: Directory): void {
 }
 
 /** Withdraw a document: remove what the mirror wrote there and nothing else. */
-function forgetDocument(dir: Directory): void {
+async function forgetDocument(dir: Directory): Promise<void> {
+  const manifest = new File(dir, 'manifest.json');
+  const receipt = new File(dir, '.phone-manifest.sha256');
+  // An unclaimed or externally modified manifest is no longer ours to withdraw.
+  if (!receipt.exists || !manifest.exists) return;
+  const digest = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, await manifest.text());
+  if ((await receipt.text()).trim() !== digest) return;
   const pagesDir = new Directory(dir, 'pages');
   deletePageFiles(pagesDir, new Set());
   deleteIfEmpty(pagesDir);
-  const manifest = new File(dir, 'manifest.json');
-  if (manifest.exists) manifest.delete();
+  manifest.delete();
+  receipt.delete();
   deleteIfEmpty(dir);
 }
 
@@ -423,14 +457,14 @@ function forgetDocument(dir: Directory): void {
  * names one mirror-owned file, so hidden entries, brief.md and anything else
  * the user put there survive and keep their folder; only empty folders go.
  */
-function prune(root: Directory, kept: ReadonlyMap<string, ReadonlySet<string>>): void {
+async function prune(root: Directory, kept: ReadonlyMap<string, ReadonlySet<string>>): Promise<void> {
   for (const project of root.list()) {
     if (!(project instanceof Directory) || isHidden(project)) continue;
     const documents = kept.get(folderKey(project.name));
     for (const entry of project.list()) {
       if (!(entry instanceof Directory) || isHidden(entry)) continue;
       if (isDocumentFolder(entry)) {
-        if (!documents?.has(folderKey(entry.name))) forgetDocument(entry);
+        if (!documents?.has(folderKey(entry.name))) await forgetDocument(entry);
       } else if (!documents) {
         deleteIfEmpty(entry);
       }

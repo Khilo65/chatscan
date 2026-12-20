@@ -1,8 +1,8 @@
 {
   "name": "chatscan",
   "displayName": "ChatScan",
-  "version": "0.2.2",
-  "description": "Lets your agent read the documents you scan with the ChatScan iOS app: browse projects and documents, open one page at a time — from a folder on your Mac. The app uploads nothing.",
+  "version": "0.3.0",
+  "description": "Read scans and safely save results in ChatScan document folders on your computer, optional iCloud Drive, or a phone paired over local Wi-Fi.",
   "author": {
     "name": "Cruxible Corp.",
     "url": "https://github.com/Khilo65/chatscan"
@@ -30,8 +30,8 @@
     "sync_root": {
       "type": "directory",
       "title": "ChatScan folder",
-      "description": "The ChatScan folder on this Mac: the one the iPhone app keeps under Files → On My iPhone → ChatScan, brought over with iCloud Drive or a cable. The plugin reads your finished documents from it.",
-      "required": true
+      "description": "Optional custom ChatScan folder. Leave blank to discover local/iCloud folders or pair your phone over Wi-Fi.",
+      "required": false
     }
   },
   "mcpServers": {
@@ -39,7 +39,7 @@
       "command": "node",
       "args": [
         "${CLAUDE_PLUGIN_ROOT}/packages/mcp/bundle/chatscan-mcp.mjs",
-        "--root",
+        "--optional-root",
         "${user_config.sync_root}"
       ]
     }

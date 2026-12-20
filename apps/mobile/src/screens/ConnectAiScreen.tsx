@@ -14,6 +14,7 @@ import { Alert, Linking, ScrollView, StyleSheet, Switch, Text, View } from 'reac
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { BackButton, PillButton } from '../components/Button';
+import { WifiConnectionCard } from '../components/WifiConnectionCard';
 import { listGroup } from '../components/ListRow';
 import { useCaptureStore } from '../lib/store';
 import type { ICloudSyncStatus } from '../lib/sync';
@@ -32,7 +33,7 @@ const STEPS = [
   },
   {
     title: 'Add the ChatScan plugin',
-    body: 'Install ChatScan in Codex on a Mac signed into the same Apple Account. The plugin looks for the synced folder automatically.',
+    body: 'Install the ChatScan plugin in your desktop AI client. Pair over Wi-Fi, or use the same Apple Account for optional iCloud Drive sync.',
   },
   {
     title: 'Ask',
@@ -47,6 +48,7 @@ const SYNC_MESSAGES: Record<ICloudSyncStatus, string> = {
   partial: 'Some scans exported to iCloud Drive. Retry sync for the remaining scans.',
   unavailable: 'iCloud Drive is unavailable. Check iCloud Drive in iPhone Settings.',
   failed: 'The iCloud export couldn’t finish. Your scans are saved on this iPhone.',
+  conflict: 'A document was changed on another device. Both versions are kept. Resolve the document conflict before exporting again.',
 };
 
 async function openGuide(): Promise<void> {
@@ -73,14 +75,16 @@ export function ConnectAiScreen({ navigation }: Props): React.JSX.Element {
 
         <Text style={styles.title}>Connect your AI</Text>
         <Text style={styles.intro}>
-          Open your finished scans in Codex on your Mac.
+          Give your desktop agent access to your documents using Wi-Fi or optional iCloud Drive.
         </Text>
+
+        <WifiConnectionCard />
 
         <View style={[listGroup, styles.privacy]}>
           <View style={styles.syncRow}>
-            <Text style={styles.syncLabel}>Sync to Mac</Text>
+            <Text style={styles.syncLabel}>iCloud Drive sync</Text>
             <Switch
-              accessibilityLabel="Sync to Mac"
+              accessibilityLabel="iCloud Drive sync"
               value={store.syncToICloud}
               onValueChange={store.setSyncToICloud}
               testID="icloud-sync-toggle"

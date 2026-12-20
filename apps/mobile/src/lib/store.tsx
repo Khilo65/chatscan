@@ -461,7 +461,7 @@ export function CaptureStoreProvider({ children }: { children: ReactNode }) {
       completeOnboarding: (name) =>
         setState((s) => {
           const created = createProjectAndActivate(s, name);
-          return { ...created.state, onboardingDone: true, syncToICloud: true };
+          return { ...created.state, onboardingDone: true, syncToICloud: false };
         }),
       createProject: (name) => {
         const created = createProjectAndActivate(state, name);
