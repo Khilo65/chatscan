@@ -29,7 +29,9 @@ function post(value: PhoneBroker, endpoint: string, route: string, token: string
         catch (error) { reject(error); }
       });
     });
-    request.on('error', reject); request.setTimeout(3000, () => request.destroy(new Error('Test request timed out')));
+    request.on('error', reject);
+    // Windows starts PowerShell for DPAPI. Allow the 5s helper deadline plus transport time.
+    request.setTimeout(process.platform === 'win32' ? 8000 : 3000, () => request.destroy(new Error('Test request timed out')));
     request.end(bytes);
   });
 }
