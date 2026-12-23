@@ -28,3 +28,19 @@ jobs:
       # hand or forgot to commit a rebuild.
       - run: test -z "$(git status --porcelain -- packages/mcp/bundle)"
       - run: pnpm test
+
+  desktop-connection:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm --filter "@chatscan/mcp..." install --frozen-lockfile
+      - run: pnpm --filter "@chatscan/schema" build
+      - run: pnpm --filter "@chatscan/mcp" exec vitest run test/phone-broker.test.ts test/library-access.test.ts --testTimeout=30000

@@ -60,10 +60,10 @@ const SERVER_INSTRUCTIONS = [
     'Never infer it from storageId, examId or a folder suffix. Match optional labels with includeNames when needed. ' +
     'If numbering is unavailable or ambiguous, verify the selection. Pass storageId as document for subsequent tools.',
   'When the user selects a document to work on, open_document_workspace once. ChatScan prepares shadow-corrected, ' +
-    'ink-color and pencil views on this Mac. Start with the source pages immediately; processing/index.json shows which views are ready.',
+    'ink-color and pencil views on this computer. Start with the source pages immediately; processing/index.json shows which views are ready.',
   'Use list_libraries to select the right library and pass its id on subsequent calls. If no scans are visible, offer ' +
     'connect_phone for local Wi-Fi access or a local folder; iCloud sync is optional. Pairing requires the phone user to approve a project. ' +
-    'Keep ChatScan open for phone access. Disconnect when finished. A phone documentFolder is a local working copy, not the phone itself.',
+    'Keep ChatScan open for phone access. Leave remembered access in place unless the user asks to revoke it. A phone documentFolder is a local working copy, not the phone itself.',
   'To find the latest scan, compare finishedAt across documents that report it. If none report it ' +
     'and the requested scan is ambiguous, ask the user to identify the document.',
   'What to do with the documents is the user’s call: follow the criteria, rubric or instructions ' +
@@ -158,15 +158,13 @@ export function createChatscanServer(
 
   server.registerTool('connect_phone', {
     title: 'Connect a phone over Wi-Fi',
-    description: 'Start a temporary local HTTPS connection and show a pairing QR. In ChatScan, scan it and approve one project. ' +
+    description: 'Check connection_status first. If pairing is needed, open a private QR in the local browser. In ChatScan, scan it and approve one project. ' +
       'Keep the phone app open. No iCloud upload is required. The QR is a short-lived credential: do not share or log it.',
     annotations: { ...READ_ONLY_ANNOTATIONS, readOnlyHint: false, idempotentHint: false },
     inputSchema: { host: z.string().min(1).optional().describe('Optional local IPv4 address of this computer.') },
   }, async ({ host }) => {
     try {
-      const { qrPng, ...pairing } = await access.connect(host);
-      return { content: [...textResult(pairing).content,
-        { type: 'image' as const, data: Buffer.from(qrPng).toString('base64'), mimeType: 'image/png' }] };
+      return textResult(await access.connect(host));
     } catch (error) { return errorResult(error); }
   });
 

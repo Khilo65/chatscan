@@ -19,8 +19,11 @@ downloaded from a package registry.
 
 ## Install
 
-You need **Node.js 22 or newer** and a copy of this repository on your Mac.
-For optional iCloud syncing, enable **Sync to Mac** in ChatScan and use the same Apple Account with iCloud Drive enabled on both devices. For direct phone access, ask the agent to call `connect_phone`, then scan its QR in **Connect your AI → Wi-Fi**, verify the computer address and approve a project. Keep ChatScan open and both devices on the same Wi-Fi network.
+[Start with the setup guide](../../docs/setup.md) for installation, updates, pairing and troubleshooting. Running the Git version requires **Node.js 22 or newer** on the computer. A platform package includes its own runtime.
+
+To stage a release, build the bundle first. On each target OS and CPU use an official Node distribution verified against the signed Node release checksums. From the repository root, run `node packages/mcp/scripts/stage-plugin.mjs <new-output-directory> <Node-distribution-LICENSE>`. The script stages an allowlist of files including the current runtime, license and per-file hashes. Run `node packages/mcp/scripts/check-stage.mjs <output-directory> <new-test-home>` to check the inventory, runtime and tool discovery. Test the staged directory as a local marketplace in clean client profiles. Check executable permissions after archiving and extraction. Sign the distribution and publish a trusted archive checksum before recommending a download. A local release.json inventory alone cannot establish authenticity.
+
+For optional iCloud syncing, enable **iCloud Drive sync** in ChatScan and use the same Apple Account with iCloud Drive enabled on both devices. For direct phone access, ask the agent to call `connect_phone`, then scan its QR in **Connect your AI → Wi-Fi**, verify the computer address and approve a project. Keep ChatScan open and both devices on the same Wi-Fi network.
 
 ```sh
 git clone https://github.com/Khilo65/chatscan.git ~/chatscan-mcp
@@ -85,7 +88,7 @@ Tools for selecting libraries, connecting a phone, reading pages and saving requ
 | `save_document_file` | Create a requested output or update it using its current hash. |
 | `list_projects` | The projects in the selected library. |
 | `list_documents` | A project's documents, with page counts, cover pages, and completion times when available. |
-| `get_document_manifest` | One document's page list and Mac folder path. |
+| `get_document_manifest` | One document's page list and local folder path. |
 | `get_page_image` | Exactly one page image per call. |
 | `open_document_workspace` | Original page paths, standard reading policy and background preparation status. |
 | `render_page_views` | Up to three source-bound views of one page or crop, without saving. |
@@ -99,7 +102,7 @@ project, read each one, and summarize them* — or with your own criteria: *chec
 each lab report against the brief beside it.*
 
 Open the selected workspace, read original pages immediately, and use alternate
-views for difficult regions. The Mac prepares shadow-corrected, ink-color and
+views for difficult regions. The computer prepares shadow-corrected, ink-color and
 pencil views in the background. Generated views use lossless PNG; unchanged JPEG views retain their bytes. New scans also expose byte-exact captured/imported sources through their manifest `source` metadata and `read_document_file`. For a transcript, use `save_document_file` to save one `transcript.md` beside the manifest. Repeated photos can be intentional; keep captures and let the agent compare them before grouping confirmed repeats. The [standard reading policy](../../docs/reading-pipeline.md)
 keeps fragments and uncertainty, page identities and duplicate-photo handling explicit.
 
@@ -109,7 +112,7 @@ Call `list_libraries` after pairing and select the phone library id. Access is s
 
 Read an existing output with `read_document_file` before an authorized update, then supply its `expectedSha256`. Omitting the hash creates only a new file. `save_document_file` accepts either UTF-8 `text` or a document-relative `sourcePath` under `processing/` for a generated file. It refuses unsafe paths, symlinks, app metadata and source replacement. Agent outputs remain ordinary files; recognition, roster verification, duplicate decisions and reports belong to the agent.
 
-Keep ChatScan in the foreground; backgrounding pauses access. Disconnect when finished. An expired session or restarted companion needs a new QR. Pairing links are credentials, not sharing links. Disconnecting does not erase already cached files or provider copies.
+Keep ChatScan in the foreground; backgrounding pauses access. Remembered access can resume across restarts on the same address. A changed address or revoked pairing requires a new QR. Pairing links are credentials, not sharing links. Disconnecting does not erase already cached files or provider copies.
 
 ## Privacy
 

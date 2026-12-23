@@ -114,6 +114,7 @@ export function ProjectsScreen({ navigation }: Props): React.JSX.Element {
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space.xxxl }]}>
         <View style={[styles.topBar, { paddingTop: insets.top, marginHorizontal: -margin + space.sm, paddingBottom: 0 }]}>
           <BackButton onPress={goBack} />
+          <TextButton label="Connect your AI" onPress={() => navigation.navigate('ConnectAi')} />
         </View>
         <Text style={styles.title}>Projects</Text>
         <Text style={styles.subtitle}>
@@ -314,7 +315,7 @@ export function ProjectsScreen({ navigation }: Props): React.JSX.Element {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.surface },
   content: { paddingHorizontal: margin },
-  topBar: { paddingBottom: 0 },
+  topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: margin, paddingBottom: 0 },
   pressed: { opacity: 0.7 },
 
   title: { ...text.largeTitle, color: colors.ink },

@@ -21,6 +21,7 @@ import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, useWi
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { BackButton, PillButton, TextButton } from '../components/Button';
+import { DocumentResults, type TextResult } from '../components/DocumentResults';
 import { Icon } from '../components/Icon';
 import { ListRow, listGroup } from '../components/ListRow';
 import { SegmentedControl } from '../components/SegmentedControl';
@@ -61,6 +62,7 @@ export function DocumentDetailScreen({ navigation, route }: Props): React.JSX.El
   const [numberDraft, setNumberDraft] = useState('');
   const [renameDraft, setRenameDraft] = useState('');
   const [renameFocused, setRenameFocused] = useState(false);
+  const [result, setResult] = useState<TextResult>();
   const [coverOpen, setCoverOpen] = useState(false);
 
   // Opened by deep link there is nothing to go back to — the camera is home.
@@ -154,6 +156,7 @@ export function DocumentDetailScreen({ navigation, route }: Props): React.JSX.El
   }
 
   const inProgress = doc.status === 'draft';
+  const connect = () => navigation.navigate('ConnectAi', { projectId: doc.projectId, documentId: doc.id });
   const pageWord = `page${pages.length === 1 ? '' : 's'}`;
   const coverPages = coverPageIndices(doc, pages);
   const coverNumbers = coverPages.map((index) => index + 1);
@@ -182,6 +185,12 @@ export function DocumentDetailScreen({ navigation, route }: Props): React.JSX.El
           {doc.type !== undefined ? ` · ${documentTypeLabel(doc.type)}` : ''}
           {inProgress ? ' · in progress' : ''}
         </Text>
+
+        {!inProgress && pages.length > 0 && (
+          <DocumentResults key={doc.id} scope={[doc.projectId, doc.id, store.storeId]}
+            invite={store.documents.filter(d => d.status === 'finished' && d.pageIds.length > 0).length === 1}
+            connect={connect} showText={setResult} />
+        )}
 
         {pages.length > 0 ? (
           <>
@@ -251,12 +260,17 @@ export function DocumentDetailScreen({ navigation, route }: Props): React.JSX.El
           <ListRow
             icon="sparkles-outline"
             label="Connect your AI"
-            onPress={() => navigation.navigate('ConnectAi')}
+            onPress={connect}
             last
             testID="connect-ai"
           />
         </View>
       </ScrollView>
+
+      <Sheet visible={!!result} title={result?.path ?? ''} onClose={() => setResult(undefined)}
+        footer={result && <PillButton label="Share" icon="share-outline" onPress={result.share} />}>
+        <Text selectable style={[text.body, { color: colors.ink }]}>{result?.content}</Text>
+      </Sheet>
 
       <Sheet
         visible={renameOpen}

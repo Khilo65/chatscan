@@ -1,5 +1,7 @@
 # Agent mode — let your own AI read your ChatScan documents
 
+[Set up or update a desktop agent](setup.md).
+
 ChatScan saves scans on your iPhone. A local MCP companion lets a compatible desktop AI access an approved project over Wi-Fi, an optional iCloud Drive export, or a copied folder. The AI uses your own account; ChatScan organizes files rather than performing transcription, identity checks or duplicate adjudication. Wi-Fi and source preservation require an updated native app and companion; these instructions describe this source version, not availability in an installed build.
 
 Each document has one folder containing `manifest.json` and its ordered page images. New captures retain the captured/imported source bytes under `originals/`, with source metadata in each page's manifest entry; existing scans remain readable. Compatible JPEG working images stay under `pages/`. Ask the agent to use `save_document_file` for one `transcript.md` beside the manifest. Existing output files require their current hash to update. Derived views stay under `processing/` and refer to the same page.
@@ -8,17 +10,17 @@ Each document has one folder containing `manifest.json` and its ordered page ima
 
 ### Local Wi-Fi
 
-1. Ask the desktop agent to call `connect_phone` and display its pairing QR.
+1. Ask the desktop agent to check `connection_status`. If needed, call `connect_phone` to open a QR in the local browser.
 2. On the same Wi-Fi network, open **ChatScan → Connect your AI → Wi-Fi**, scan the computer QR, check its address, choose a project and tap **Allow selected project**.
 3. Keep ChatScan open. Ask the agent to call `list_libraries`, select the phone library and pass its `library` id when reading or saving that project's documents.
 
-No cloud storage is required. Backgrounding the app pauses access. Disconnect from the app or agent when finished. If the session expires or the companion restarts, generate a new QR and pair again. Pairing links are temporary credentials; do not share them.
+No cloud storage is required. Backgrounding the app pauses access. Compatible clients using the same local account share one approved project. Remembered access can resume on the same network address. Use a new QR for a different address, identity or project. Forget the computer to revoke phone access. Pairing links are temporary credentials; do not share them.
 
 Requested files are cached on the computer under `~/.chatscan/phone-workspaces/<connection>/`. This is a working copy: saving locally does not save back to the phone. Use `save_document_file` to return each result. Disconnecting stops new access and does not erase files already received by the computer or AI provider.
 
 ### Optional iCloud Drive
 
-New libraries start with **Sync to Mac** off. Existing libraries retain their saved choice. Enable it in **Connect your AI** if you want finished scans exported to iCloud Drive, using the same Apple Account with iCloud Drive on both devices. The companion discovers the folder automatically. Allow time for Apple to deliver all pages. Turning sync off stops new exports; existing iCloud copies remain.
+New libraries start with **iCloud Drive sync** off. Existing libraries retain their saved choice. Enable it in **Connect your AI** if you want finished scans exported to iCloud Drive, using the same Apple Account with iCloud Drive on both devices. The companion discovers the folder automatically. Allow time for Apple to deliver all pages. Turning sync off stops new exports; existing iCloud copies remain.
 
 A changed cloud manifest is preserved rather than silently replaced; the pending phone version is kept under `sync-conflicts/` and the app reports a conflict. Agent-created files are preserved.
 
@@ -59,7 +61,7 @@ Notes:
 
 ## Step 2 — Connect your agent
 
-You need **Node.js 22 or newer** and a copy of this repository on your Mac.
+You need **Node.js 22 or newer** and a copy of this repository on your computer for manual installation.
 The plugin is one file in it, `packages/mcp/bundle/chatscan-mcp.mjs`, and it
 discovers local/iCloud libraries or pairs with the phone. Use `--root` to choose a manual copy.
 
@@ -171,7 +173,7 @@ placed beside a document.
 
 ## What leaves your phone
 
-> With Sync to Mac on, finished scans are exported to your own iCloud Drive.
+> With iCloud Drive sync on, finished scans are exported to your own iCloud Drive.
 > Turning sync off stops new exports and leaves copies already in iCloud.
 > What your agent does with scanned pages is governed by your account with
 > its provider.

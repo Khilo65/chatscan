@@ -1,18 +1,45 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Linking, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { PillButton } from './Button';
+import { PillButton, TextButton } from './Button';
 import { listGroup } from './ListRow';
 import { useCaptureStore } from '../lib/store';
-import { connectWifi, disconnectWifi, pairingHost, wifiAvailable, wifiStatus, type WifiStatus } from '../lib/wifi';
+import { agents, setupMessage, transcriptMessage, type Agent } from '../lib/agentSetup';
+import { copyToClipboard, forgetWifi, resumeWifi, connectWifi, disconnectWifi, pairingHost, wifiAvailable, wifiStatus, type WifiStatus } from '../lib/wifi';
 import { colors, space, text } from '../theme';
 
-export function WifiConnectionCard(): React.JSX.Element {
+async function copy(value: string): Promise<void> {
+  try { await copyToClipboard(value); Alert.alert('Prompt copied', 'Paste it into your agent on the computer.'); }
+  catch { Alert.alert('Could not copy', 'Check that ChatScan is up to date.'); }
+}
+
+function Setup(): React.JSX.Element {
+  const [agent, setAgent] = useState<Agent>();
+  return agent ? (
+    <>
+      <Text style={styles.title}>Set up {agent}</Text>
+      <Text style={styles.body}>Send these instructions to your computer and paste them into your agent. Review installation requests there. No scans or passwords are included.</Text>
+      <PillButton label="Share setup link" onPress={() => void Share.share({ message: setupMessage(agent) }).catch(() => Alert.alert('Try copying the prompt instead.'))} />
+      <TextButton label="Copy setup prompt" onPress={() => void copy(setupMessage(agent))} />
+      <TextButton label="Choose another agent" onPress={() => setAgent(undefined)} />
+    </>
+  ) : (
+    <>
+      <Text style={styles.title}>Choose your agent</Text>
+      {(Object.keys(agents) as Agent[]).map(name => <PillButton key={name} label={name} variant="secondary" onPress={() => setAgent(name)} />)}
+    </>
+  );
+}
+
+export function WifiConnectionCard({ origin, returnToScan }: {
+  origin?: { projectId: string; documentId: string }; returnToScan: () => void;
+}): React.JSX.Element {
+  const [replace, setReplace] = useState(false);
   const store = useCaptureStore();
   const [status, setStatus] = useState<WifiStatus>({ state: 'disconnected', message: 'Not connected' });
   const [pairing, setPairing] = useState('');
   const [host, setHost] = useState('');
-  const [project, setProject] = useState(store.activeProject?.id ?? store.projects[0]?.id ?? '');
+  const [project, setProject] = useState(origin?.projectId ?? store.activeProject?.id ?? store.projects[0]?.id ?? '');
   const [scanning, setScanning] = useState(false);
   const [busy, setBusy] = useState(false);
   const scanned = useRef(false);
@@ -33,41 +60,88 @@ export function WifiConnectionCard(): React.JSX.Element {
     setBusy(true);
     try {
       await connectWifi(pairing, project, selected.name, store.storeId);
-      setPairing(''); setHost(''); setStatus(await wifiStatus());
-    } catch { Alert.alert('Could not connect', 'Check that both devices are on the same Wi-Fi network and generate a fresh pairing code.'); }
+      setPairing(''); setHost(''); setReplace(false); setStatus(await wifiStatus());
+    } catch {
+      setHost(''); setPairing('');
+      Alert.alert('Could not connect', 'Check Local Network access and use the same Wi-Fi. Ask your agent for a fresh QR code.', [
+        { text: 'Try again', style: 'cancel' }, { text: 'Open Settings', onPress: () => void Linking.openSettings() },
+      ]);
+    }
     finally { setBusy(false); }
   }
   async function scan(): Promise<void> {
     if (permission?.granted || (await requestPermission()).granted) { scanned.current = false; setScanning(true); }
+    else Alert.alert('Allow camera access', 'Enable Camera for ChatScan to scan the code.', [
+      { text: 'Cancel', style: 'cancel' }, { text: 'Open Settings', onPress: () => void Linking.openSettings() },
+    ]);
   }
-  const sharing = ['connected', 'paused', 'retrying', 'connecting'].includes(status.state) || status.state === 'error' && !!status.projectId;
+  const sharing = status.remembered === 'yes' || !!status.projectId;
+  const doc = origin && store.documents.find(d => d.id === origin.documentId && d.projectId === origin.projectId && d.status === 'finished');
+  const prompt = doc && status.projectId === doc.projectId ? transcriptMessage(doc.projectId, doc.id) : undefined;
+  function forget(): void {
+    Alert.alert('Forget this computer?', 'Pair again to restore access. Existing copies on the computer will remain.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Forget', style: 'destructive', onPress: () => { forgetWifi(); setStatus({ state: 'disconnected', message: 'Disconnected' }); } },
+    ]);
+  }
   return (
     <View style={[listGroup, styles.card]}>
-      <Text style={styles.title}>Connect over Wi-Fi</Text>
-      <Text style={styles.body}>Keep scans on this iPhone. Pair with your desktop agent on the same Wi-Fi network.</Text>
-      <Text style={styles.body} accessibilityLiveRegion="polite">{status.message}</Text>
-      {sharing ? (
+      {sharing && !replace ? (
         <>
-          <Text style={styles.body}>Sharing: {store.projects.find((item) => item.id === status.projectId)?.name ?? 'Selected project'}</Text>
-          <PillButton label="Disconnect" variant="secondary" onPress={() => { disconnectWifi(); setStatus({ state: 'disconnected', message: 'Disconnected' }); }} />
+          <Text style={styles.title} accessibilityLiveRegion="polite">{status.message}</Text>
+          <Text style={styles.body}>{status.host} · {store.projects.find(item => item.id === status.projectId)?.name ?? status.projectName}</Text>
+          {status.state === 'connected' && (
+            <>
+              <Text style={styles.body}>Keep ChatScan open while your agent works. {status.remembered === 'yes' ? 'This computer will reconnect automatically.' : 'This connection lasts for this session.'}</Text>
+              {prompt ? (
+                <>
+                  <PillButton label="Copy transcript prompt" onPress={() => void copy(prompt)} />
+                  <TextButton label="Share transcript prompt" onPress={() => void Share.share({ message: prompt }).catch(() => Alert.alert('Try copying the prompt instead.'))} />
+                  <TextButton label="Back to scan" onPress={returnToScan} />
+                </>
+              ) : <Text style={styles.body}>{doc ? 'This scan belongs to another project. Change the shared project to use it.' : 'Open a finished scan to copy its transcript prompt.'}</Text>}
+            </>
+          )}
+          {(status.state === 'retrying' || status.state === 'error') && (
+            <>
+              <Text style={styles.body}>Open your desktop agent on the same Wi-Fi. Check Local Network permission. If the address changed, pair again.</Text>
+              <TextButton label="Open Settings" onPress={() => void Linking.openSettings()} />
+            </>
+          )}
+          {status.state === 'paused'
+            ? <PillButton label="Resume sharing" onPress={() => resumeWifi()} />
+            : <PillButton label="Pause sharing" variant="secondary" onPress={() => disconnectWifi()} />}
+          <TextButton label="Change project or pair again" onPress={() => setReplace(true)} />
+          <TextButton label="Forget computer" onPress={forget} />
         </>
       ) : (
         <>
-          {scanning && <CameraView style={styles.scanner} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={({ data }) => { if (!scanned.current) { scanned.current = true; selectCode(data); setScanning(false); } }} />}
-          {scanning ? <PillButton label="Cancel scan" variant="secondary" onPress={() => setScanning(false)} /> : <PillButton label="Scan computer QR code" variant="secondary" disabled={!wifiAvailable || busy} onPress={() => void scan()} testID="scan-pairing-code" />}
-          <TextInput style={styles.input} placeholder="Or paste a ChatScan pairing link" value={pairing} onChangeText={(value) => { setPairing(value); setHost(''); }} autoCapitalize="none" autoCorrect={false} secureTextEntry accessibilityLabel="ChatScan pairing link" />
-          {pairing.length > 0 && !host && <PillButton label="Review connection" variant="secondary" onPress={() => selectCode(pairing)} />}
-          {host.length > 0 && (
+          {!scanning && !host && !replace && <Setup />}
+          {!host && <Text style={styles.body}>{replace ? 'Request a fresh QR code. Approval will replace the previous connection.' : 'Already installed? Ask your agent to connect ChatScan over Wi-Fi, then scan the QR code on your computer.'}</Text>}
+          {(!wifiAvailable || status.state === 'error') && <Text style={styles.body}>{status.message}</Text>}
+          {scanning && <CameraView style={styles.scanner} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={({ data }) => {
+            if (!scanned.current) { scanned.current = true; selectCode(data); setScanning(false); }
+          }} />}
+          {!host && (scanning
+            ? <PillButton label="Cancel scan" variant="secondary" onPress={() => setScanning(false)} />
+            : <PillButton label="Scan computer QR code" disabled={!wifiAvailable || busy} onPress={() => void scan()} testID="scan-pairing-code" />)}
+          {!!host && (
             <>
-              <Text style={styles.title}>Computer: {host}</Text>
-              <Text style={styles.body}>Choose the project this computer may read and save result files in.</Text>
-              {store.projects.map((item) => <Pressable key={item.id} accessibilityRole="radio" accessibilityState={{ checked: item.id === project }} onPress={() => setProject(item.id)} style={styles.choice}><Text style={styles.body}>{item.id === project ? '● ' : '○ '}{item.name}</Text></Pressable>)}
-              <PillButton label={busy ? 'Connecting…' : 'Allow selected project'} disabled={busy || !project} onPress={() => void pair()} testID="approve-wifi-project" />
+              <Text style={styles.title}>Trust {host}?</Text>
+              <Text style={styles.body}>Compatible agents on this computer can read all finished scans in the selected project and save results. This includes future scans. Sharing resumes automatically when ChatScan is open.</Text>
+              {store.projects.map(item => (
+                <Pressable key={item.id} accessibilityRole="radio" accessibilityState={{ checked: item.id === project }} disabled={busy} onPress={() => setProject(item.id)} style={styles.choice}>
+                  <Text style={styles.body}>{item.id === project ? '● ' : '○ '}{item.name}</Text>
+                </Pressable>
+              ))}
+              {!store.projects.length && <Text style={styles.body}>Create a project or finish a scan first.</Text>}
+              <PillButton label={busy ? 'Connecting…' : 'Trust and share project'} disabled={busy || !project} onPress={() => void pair()} testID="approve-wifi-project" />
             </>
           )}
+          {(replace || !!host) && <TextButton label="Cancel" disabled={busy} onPress={() => { setReplace(false); setScanning(false); setPairing(''); setHost(''); }} />}
         </>
       )}
-      <Text style={styles.body}>Keep ChatScan open while the agent works. Only the selected project is shared. Images requested by a cloud AI are sent to that provider. Disconnecting stops new access; files already read may remain on the computer or with the provider.</Text>
+      <Text style={styles.body}>A cloud AI may send requested pages to its provider. Pausing or forgetting a computer stops new access. Copies already made can remain.</Text>
     </View>
   );
 }
@@ -75,7 +149,6 @@ const styles = StyleSheet.create({
   card: { marginTop: space.xl, paddingVertical: space.lg, gap: space.md },
   title: { ...text.headline, color: colors.ink },
   body: { ...text.subhead, fontWeight: '400', color: colors.ink2 },
-  input: { ...text.subhead, borderWidth: 1, borderColor: colors.line, borderRadius: 12, padding: space.md, color: colors.ink },
   scanner: { height: 240, borderRadius: 12, overflow: 'hidden' },
   choice: { paddingVertical: space.sm },
 });

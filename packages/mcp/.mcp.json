@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "chatscan": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/bundle/chatscan-mcp.mjs"
+      ]
+    }
+  }
+}

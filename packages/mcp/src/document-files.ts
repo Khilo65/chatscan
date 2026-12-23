@@ -19,7 +19,8 @@ function relativeFile(value: string): string {
     throw new CoreError('bad-path', 'Use a document-relative file path with ordinary, non-hidden segments');
   }
   const parts = value.split('/');
-  if (parts.length > 20 || parts.some((part) => !part || part.startsWith('.') || part.trim() !== part)) {
+  if (parts.length > 20 || parts.some((part) => !part || part.startsWith('.') || part.trim() !== part
+      || part.endsWith('.') || /[<>"|?*]/.test(part) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i.test(part))) {
     throw new CoreError('bad-path', 'Empty, hidden, dot and whitespace-padded path segments are not allowed');
   }
   return parts.join('/');

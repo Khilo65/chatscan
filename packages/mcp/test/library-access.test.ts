@@ -47,6 +47,7 @@ it('reads ordered phone pages on demand and saves one transcript to the actual d
   expect((await readPageImage(selected.root, project, document, 1)).data).toEqual((await readPageImage(phone, project, document, 1)).data);
   await access.prepare('phone:test-phone', project, document, { allPages: true });
   const result = await access.save('phone:test-phone', project, document, 'transcript.md', Buffer.from('## Page 1\nfirst\n## Page 2\nsecond\n'));
+  expect(requests.slice(-2)).toEqual(['write', 'read']);
   expect((await access.read('phone:test-phone', project, document, 'transcript.md')).sha256).toBe(result.sha256);
   expect(await readFile(join(phone, project, document, 'transcript.md'), 'utf8')).toContain('## Page 2');
   const processing = join(selected.root, project, document, 'processing');

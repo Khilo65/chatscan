@@ -1,0 +1,25 @@
+{
+  "name": "chatscan",
+  "version": "0.4.0",
+  "description": "Read ChatScan folders and safely save transcripts over local Wi-Fi, a local folder or optional iCloud Drive.",
+  "author": {
+    "name": "Cruxible Corp."
+  },
+  "license": "MIT",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "ChatScan",
+    "shortDescription": "Connect scans over Wi-Fi",
+    "developerName": "Cruxible Corp.",
+    "category": "Productivity",
+    "capabilities": [
+      "Read",
+      "Write"
+    ],
+    "composerIcon": "./icon.png",
+    "logo": "./icon.png",
+    "defaultPrompt": [
+      "Connect my iPhone over Wi-Fi and let me approve a project. Read my scan in manifest order and use save_document_file to save one transcript.md beside its manifest. Keep iCloud optional and flag uncertain text."
+    ]
+  }
+}

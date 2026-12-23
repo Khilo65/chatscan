@@ -24,7 +24,7 @@ const pkg = fileURLToPath(new URL('..', import.meta.url));
 const bundle = path.join(pkg, 'bundle');
 
 // Types are checked here: esbuild only strips them.
-execFileSync(path.join(pkg, 'node_modules', '.bin', 'tsc'), ['-p', 'tsconfig.json'], {
+execFileSync(process.execPath, [path.join(pkg, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', 'tsconfig.json'], {
   cwd: pkg,
   stdio: 'inherit',
 });
@@ -42,7 +42,9 @@ await build({
   sourcemap: true,
   sourcesContent: false,
   banner: {
-    js: '// ChatScan MCP server. Built from packages/mcp/src by scripts/bundle.mjs — do not edit.',
+    js: `// ChatScan MCP server. Built from packages/mcp/src by scripts/bundle.mjs — do not edit.
+import { createRequire as chatScanRequire } from 'node:module';
+const require = chatScanRequire(import.meta.url);`,
   },
   logLevel: 'warning',
 });

@@ -51,7 +51,7 @@ export type RootStackParamList = {
   Projects: undefined;
   DocumentDetail: { documentId: string };
   /** Agent mode explained (design note §19). */
-  ConnectAi: undefined;
+  ConnectAi: { projectId: string; documentId: string } | undefined;
   /** Developer-only deep link (design note §15). */
   DebugDocument: { documentId: string };
   Proof: undefined;

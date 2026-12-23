@@ -12,6 +12,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 
 import { CoreError, resolveRoot } from './core.js';
 import { discoverRoot } from './discovery.js';
+import { SharedCompanion, runCompanion } from './companion.js';
 import { LibraryAccess } from './library-access.js';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -68,13 +69,17 @@ async function main(): Promise<void> {
     }
   }
   const explicit = typeof root === 'string';
-  const access = new LibraryAccess(root, explicit ? {} : { roots: [
+  const broker = new SharedCompanion();
+  // Reconnect in parallel. Local folders remain usable during startup.
+  void broker.listConnections().catch(() => undefined);
+  const access = new LibraryAccess(root, explicit ? { broker } : { broker, roots: [
     { id: 'local', root: join(homedir(), 'Documents', 'ChatScan'), storage: 'local' },
     ...(process.platform === 'darwin' ? [{ id: 'icloud', root: join(homedir(), 'Library', 'Mobile Documents', 'iCloud~app~chatscan~ios', 'Documents', 'ChatScan'), storage: 'icloud' as const }] : []),
   ] });
   const server = createChatscanServer(root, renderOffThread, access);
   server.server.onclose = () => { void access.close(); };
   const stop = (): void => { void access.close().finally(() => process.exit(0)); };
+  process.stdin.once('end', stop);
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
   await server.connect(new StdioServerTransport());
@@ -83,7 +88,7 @@ async function main(): Promise<void> {
 }
 
 if (isMainThread) {
-  main().catch((error) => {
+  (process.argv[2] === '--chatscan-companion' ? runCompanion() : main()).catch((error) => {
     console.error(
       `${SERVER_NAME}: ${error instanceof Error ? error.message : String(error)}`,
     );

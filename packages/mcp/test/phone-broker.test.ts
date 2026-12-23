@@ -1,4 +1,7 @@
 import { createHash, X509Certificate } from 'node:crypto';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { request as httpsRequest } from 'node:https';
 import { afterEach, describe, expect, it } from 'vitest';
 import { PhoneBroker, localIPv4, type PhoneOperation } from '../src/phone-broker.js';
@@ -77,6 +80,36 @@ describe('local phone broker', () => {
     clock += 1001;
     expect((await post(value, p.offer.endpoint, '/v1/poll', p.session)).status).toBe(401);
     expect(value.listConnections()).toEqual([]);
+  });
+
+  it('remembers only the approved scope, rotates sessions across restarts and forgets persistently', async () => {
+    const identityDir = await mkdtemp(join(tmpdir(), 'chatscan-test-'));
+    try {
+      const first = broker({ identityDir });
+      expect(await first.restore()).toBe(false);
+      const offer = await first.pair();
+      const token = new URL(offer.pairingUri).searchParams.get('token')!;
+      const start = await post(first, offer.endpoint, '/v1/pair', token, { ...grant, remember: true });
+      const trust = start.data.trustToken as string;
+      expect(trust).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      const stored = await readFile(join(identityDir, 'trusted-phone.v1'));
+      for (const secret of [token, trust, start.data.sessionToken as string]) expect(stored.includes(secret)).toBe(false);
+      await first.close();
+      const next = broker({ identityDir });
+      expect(await next.restore()).toBe(true);
+      expect(next.certificatePem).toBe(first.certificatePem);
+      expect((await post(next, offer.endpoint, '/v1/resume', token, grant)).status).toBe(401);
+      expect((await post(next, offer.endpoint, '/v1/resume', trust, { ...grant, libraryId: 'other' })).status).toBe(403);
+      expect((await post(next, offer.endpoint, '/v1/resume', trust, { ...grant, project: { ...grant.project, id: 'other' } })).status).toBe(403);
+      const resumed = await post(next, offer.endpoint, '/v1/resume', trust, grant);
+      expect(resumed.data.connectionId).toBe(start.data.connectionId);
+      expect(resumed.data.sessionToken).not.toBe(start.data.sessionToken);
+      expect((await post(next, offer.endpoint, '/v1/poll', start.data.sessionToken as string)).status).toBe(401);
+      expect((await post(next, offer.endpoint, '/v1/disconnect', resumed.data.sessionToken as string, { forget: true })).status).toBe(200);
+      expect((await post(next, offer.endpoint, '/v1/resume', trust, grant)).status).toBe(401);
+      await next.close();
+      expect(await broker({ identityDir }).restore()).toBe(false);
+    } finally { await rm(identityDir, { recursive: true, force: true }); }
   });
 
   it('round-trips inventory, page reads and one consolidated transcript', async () => {

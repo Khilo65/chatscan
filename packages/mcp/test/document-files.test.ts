@@ -68,7 +68,8 @@ describe('document result files', () => {
     const { root } = await fixture();
     for (const file of ['../outside.md', '/tmp/output.md', 'a//b.md', 'a/./b.md', 'a\\b.md',
       '.env', 'a/.secret.md', 'a/ b.md', 'C:/output.md', 'a%2fb.md', 'manifest.json', 'INDEX.JSON',
-      'pages/output.md', 'originals/note.txt', 'sync-conflicts/note.md', 'processing/index.json', 'run.sh']) {
+      'pages/output.md', 'originals/note.txt', 'sync-conflicts/note.md', 'processing/index.json', 'run.sh',
+      'NUL.txt', 'AUX/output.md', 'com1.csv', 'pages./output.md', 'file?.txt']) {
       expect(() => validateOutputPath(file)).toThrow();
       await expect(saveDocumentFile(root, 'project-001', 'doc-001', file, bytes('x'))).rejects.toMatchObject({ code: 'bad-path' });
     }

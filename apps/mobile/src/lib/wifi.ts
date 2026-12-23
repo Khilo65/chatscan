@@ -6,12 +6,17 @@ export interface WifiStatus {
   message: string;
   projectId?: string;
   host?: string;
+  projectName?: string;
+  remembered?: 'yes' | 'no';
 }
 const connection = requireOptionalNativeModule<{
   connect(uri: string, project: string, name: string, library: string): Promise<void>;
   status(): Promise<WifiStatus>;
   setActive(active: boolean): void;
   disconnect(): void;
+  resume(): void;
+  forget(): void;
+  copyToClipboard(value: string): Promise<void>;
 }>('ChatScanConnection');
 
 export function pairingHost(value: string): string {
@@ -33,9 +38,18 @@ export async function wifiStatus(): Promise<WifiStatus> {
   return connection ? connection.status() : { state: 'disconnected', message: 'Wi-Fi sharing requires an updated ChatScan build.' };
 }
 export function disconnectWifi(): void { connection?.disconnect(); }
+export function resumeWifi(): void { connection?.resume(); }
+export function forgetWifi(): void { connection?.forget(); }
+export async function copyToClipboard(text: string): Promise<void> {
+  if (!connection?.copyToClipboard) throw new Error('Copying requires an updated ChatScan build.');
+  await connection.copyToClipboard(text);
+}
 /** Install once at the app root so navigating back to the camera keeps sharing alive. */
 export function installWifiLifecycle(): () => void {
   connection?.setActive(AppState.currentState === 'active');
-  const subscription = AppState.addEventListener('change', (state) => connection?.setActive(state === 'active'));
+  // A system permission prompt makes the app inactive while the user is still pairing.
+  const subscription = AppState.addEventListener('change', (state) => {
+    if (state !== 'inactive') connection?.setActive(state === 'active');
+  });
   return () => subscription.remove();
 }

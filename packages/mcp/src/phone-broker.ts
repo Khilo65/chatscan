@@ -1,16 +1,13 @@
 /** Local HTTPS command mailbox. Files stay with the approved phone project. */
 import { createHash, randomBytes, randomUUID, timingSafeEqual, X509Certificate } from 'node:crypto';
-import { execFile } from 'node:child_process';
-import { promises as fs } from 'node:fs';
+import { issueCertificate, loadTrust, storeTrust, type Identity, type Remembered } from './phone-identity.js';
 import { createServer, type Server } from 'node:https';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { networkInterfaces, tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { promisify } from 'node:util';
+import { networkInterfaces } from 'node:os';
 import { toQR } from 'toqr';
 import { encodePng } from './image-png.js';
 
-const execute = promisify(execFile);
+const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const MAX_BODY = 36 * 1024 * 1024;
 export type PhoneOperation = 'inventory' | 'read' | 'write';
 export interface PhoneConnection {
@@ -27,7 +24,7 @@ interface Session {
   pending: Map<string, Pending>; poll?: { response: ServerResponse; timer: ReturnType<typeof setTimeout> };
 }
 interface BrokerOptions {
-  host?: string; port?: number; pairingTTL?: number; sessionTTL?: number;
+  identityDir?: string; host?: string; port?: number; pairingTTL?: number; sessionTTL?: number;
   pollTimeout?: number; commandTimeout?: number; now?: () => number;
 }
 function equal(a: string, b: string): boolean {
@@ -76,7 +73,8 @@ function qrPng(text: string): Uint8Array {
 export class PhoneBroker {
   private server?: Server;
   private starting?: Promise<void>;
-  private identity?: string;
+  private identity?: Identity;
+  private trusted?: Remembered;
   private endpoint = '';
   private pem = '';
   private fingerprint = '';
@@ -88,6 +86,18 @@ export class PhoneBroker {
   constructor(private readonly options: BrokerOptions = {}) { this.now = options.now ?? Date.now; }
   get certificatePem(): string { return this.pem; }
 
+  private available(host: string): boolean {
+    return localIPv4(host) && (host === '127.0.0.1' || addresses().includes(host));
+  }
+  async restore(): Promise<boolean> {
+    if (this.server || this.starting || !this.options.identityDir) return false;
+    const grant = loadTrust(this.options.identityDir);
+    if (!grant || !this.available(grant.host) || !segment(grant.project) || !segment(grant.library) ||
+        (this.options.host && grant.host !== this.options.host)) return false;
+    this.trusted = grant;
+    try { await this.start(grant.host); return true; }
+    catch { this.trusted = undefined; return false; }
+  }
   private async start(host?: string): Promise<void> {
     if (this.server) return;
     if (this.starting) return this.starting;
@@ -97,17 +107,11 @@ export class PhoneBroker {
   private async listen(requested?: string): Promise<void> {
     const ips = addresses();
     const host = requested ?? this.options.host ?? ips[0];
-    if (!host || !localIPv4(host)) throw new Error('Connect this computer to a local Wi-Fi network before pairing.');
-    this.identity = await fs.mkdtemp(join(tmpdir(), 'chatscan-tls-'));
-    await fs.chmod(this.identity, 0o700);
-    const key = join(this.identity, 'key.pem'), cert = join(this.identity, 'cert.pem');
-    const config = join(this.identity, 'openssl.cnf');
-    const sans = [...new Set([host, ...ips, '127.0.0.1'])];
-    await fs.writeFile(config, '[req]\nprompt=no\ndistinguished_name=dn\nx509_extensions=ext\n[dn]\nCN=ChatScan local companion\n[ext]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,digitalSignature,keyEncipherment,keyCertSign\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost,' + sans.map(ip => 'IP:' + ip).join(',') + '\n', { mode: 0o600 });
+    if (!host || !this.available(host)) throw new Error('Connect this computer to a local Wi-Fi network before pairing.');
     try {
-      await execute('/usr/bin/openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '7', '-config', config, '-keyout', key, '-out', cert], { timeout: 15_000, maxBuffer: 64 * 1024 });
-      await fs.chmod(key, 0o600);
-      const keyBytes = await fs.readFile(key); this.pem = await fs.readFile(cert, 'utf8');
+      this.identity = this.trusted ?? await issueCertificate(host);
+      const keyBytes = this.identity.key;
+      this.pem = this.identity.pem;
       this.fingerprint = createHash('sha256').update(new X509Certificate(this.pem).raw).digest('hex');
       const server = createServer({ key: keyBytes, cert: this.pem, minVersion: 'TLSv1.2', maxHeaderSize: 8192 }, (req, res) => {
         void this.handle(req, res).catch(() => send(res, 400, { error: 'invalid-request' }));
@@ -116,20 +120,27 @@ export class PhoneBroker {
       server.on('clientError', (_error, socket) => socket.destroy());
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject);
-        server.listen(this.options.port ?? 0, host.startsWith('127.') ? host : '0.0.0.0', () => { server.removeListener('error', reject); resolve(); });
+        server.listen(this.trusted?.port ?? this.options.port ?? 0, host, () => { server.removeListener('error', reject); resolve(); });
       });
       const address = server.address();
       if (!address || typeof address === 'string') throw new Error('Local listener address unavailable');
       this.server = server;
       this.endpoint = `https://${host}:${address.port}`;
-      this.hosts = new Set([...sans, 'localhost'].map(value => `${value}:${address.port}`));
+      this.hosts = new Set([`${host}:${address.port}`]);
     } catch {
-      await this.removeIdentity();
-      throw new Error('Could not create the local HTTPS connection. Check OpenSSL and local-network access.');
+      this.identity = undefined;
+      throw new Error('Could not create the local HTTPS connection. Check local-network access.');
     }
   }
   async pair(options: { host?: string } = {}): Promise<{ endpoint: string; pairingUri: string; fingerprint: string; expiresAt: string; qrPng: Uint8Array }> {
+    if (options.host !== undefined && !this.available(options.host)) throw new Error('Choose a local IPv4 address on this computer.');
+    // Never offer a QR pointing at a previous network or the wrong adapter.
+    if (this.server) {
+      const current = new URL(this.endpoint).hostname;
+      if (!this.available(current) || (options.host && options.host !== current)) await this.close();
+    }
     await this.start(options.host);
+    if (options.host && new URL(this.endpoint).hostname !== options.host) throw new Error('Another pairing is starting. Retry on the selected network.');
     const expires = this.now() + (this.options.pairingTTL ?? 300_000);
     this.pairing = { token: randomBytes(32).toString('base64url'), expires };
     const uri = new URL('chatscan://pair');
@@ -181,15 +192,19 @@ export class PhoneBroker {
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const remote = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
     if (!localIPv4(remote) || req.method !== 'POST' || req.headers.origin !== undefined || !this.hosts.has(req.headers.host ?? '') ||
-      req.headers['content-type']?.split(';')[0]?.trim() !== 'application/json' || !['/v1/pair', '/v1/poll', '/v1/result', '/v1/disconnect'].includes(req.url ?? '')) {
+      req.headers['content-type']?.split(';')[0]?.trim() !== 'application/json' || !['/v1/pair', '/v1/resume', '/v1/poll', '/v1/result', '/v1/disconnect'].includes(req.url ?? '')) {
       send(res, 403, { error: 'request-not-allowed' }); return;
     }
     const token = this.bearer(req);
-    if (req.url === '/v1/pair') {
+    const resume = req.url === '/v1/resume';
+    if (req.url === '/v1/pair' || resume) {
+      const valid = () => resume
+        ? this.trusted && equal(digest(token), this.trusted.digest)
+        : this.pairing && this.pairing.expires > this.now() && equal(token, this.pairing.token);
       const ip = req.socket.remoteAddress ?? '';
       const attempts = this.failedPairs.get(ip);
       if (attempts && attempts.reset > this.now() && attempts.count >= 10) { send(res, 429, { error: 'pairing-rate-limit' }); return; }
-      if (!this.pairing || this.pairing.expires <= this.now() || !equal(token, this.pairing.token)) {
+      if (!valid()) {
         for (const [address, record] of this.failedPairs) if (record.reset <= this.now()) this.failedPairs.delete(address);
         if (this.failedPairs.size >= 128 && !this.failedPairs.has(ip)) { send(res, 429, { error: 'pairing-rate-limit' }); return; }
         const record = attempts && attempts.reset > this.now() ? attempts : { count: 0, reset: this.now() + 300_000 };
@@ -200,13 +215,33 @@ export class PhoneBroker {
       if (JSON.stringify(body).length > 8192 || body.protocol !== 1 || !label(body.deviceName) || !segment(body.libraryId) ||
         !object(body.project) || !segment(body.project.id) || !label(body.project.name)) { send(res, 400, { error: 'invalid-pairing' }); return; }
       // The token may have been consumed while this body was being received.
-      if (!this.pairing || !equal(token, this.pairing.token) || this.pairing.expires <= this.now()) { send(res, 401, { error: 'pairing-expired-or-invalid' }); return; }
-      this.pairing = undefined;
-      for (const id of this.sessions.keys()) this.revoke(id);
-      const id = randomUUID(), sessionToken = randomBytes(32).toString('base64url');
+      if (!valid()) { send(res, 401, { error: 'pairing-expired-or-invalid' }); return; }
+      if (resume && (body.project.id !== this.trusted?.project || body.libraryId !== this.trusted.library)) {
+        send(res, 403, { error: 'project-not-approved' }); return;
+      }
+      const id = resume ? this.trusted!.id : randomUUID(), sessionToken = randomBytes(32).toString('base64url');
+      let trustToken: string | undefined;
+      if (!resume) {
+        this.pairing = undefined;
+        if (this.options.identityDir && this.identity) {
+          const endpoint = new URL(this.endpoint);
+          if (body.remember === true) trustToken = randomBytes(32).toString('base64url');
+          const record = trustToken ? { key: this.identity.key, pem: this.identity.pem,
+            host: endpoint.hostname, port: Number(endpoint.port), id, digest: digest(trustToken),
+            project: body.project.id, library: body.libraryId } : undefined;
+          try {
+            storeTrust(this.options.identityDir, record);
+            this.trusted = record;
+          } catch {
+            if (this.trusted) { send(res, 503, { error: 'trust-store-unavailable' }); return; }
+            trustToken = undefined;
+          }
+        }
+      }
+      for (const previous of this.sessions.keys()) this.revoke(previous);
       this.sessions.set(id, { descriptor: { id, deviceName: body.deviceName, project: { id: body.project.id, name: body.project.name }, libraryId: body.libraryId, connectedAt: new Date(this.now()).toISOString() }, token: sessionToken,
         expires: this.now() + (this.options.sessionTTL ?? 86_400_000), lastPoll: this.now(), pending: new Map() });
-      send(res, 200, { connectionId: id, sessionToken }); return;
+      send(res, 200, { connectionId: id, sessionToken, trustToken }); return;
     }
     const session = [...this.sessions.values()].find(item => equal(token, item.token));
     if (!session || session.expires <= this.now()) {
@@ -216,7 +251,12 @@ export class PhoneBroker {
     const limit = req.url === '/v1/result' ? MAX_BODY : 1024;
     if (Number(req.headers['content-length'] ?? 0) > limit) { send(res, 413, { error: 'request-too-large' }); return; }
     const body = await this.body(req, limit);
-    if (req.url === '/v1/disconnect') { this.revoke(session.descriptor.id); send(res, 200, { disconnected: true }); return; }
+    if (this.sessions.get(session.descriptor.id) !== session) { send(res, 401, { error: 'session-revoked' }); return; }
+    if (req.url === '/v1/disconnect') {
+      if (body.forget === true) await this.disconnect(session.descriptor.id);
+      else this.revoke(session.descriptor.id);
+      send(res, 200, { disconnected: true }); return;
+    }
     if (req.url === '/v1/poll') {
       if (session.poll) { send(res, 409, { error: 'poll-already-active' }); return; }
       session.lastPoll = this.now();
@@ -245,15 +285,17 @@ export class PhoneBroker {
   async disconnect(connectionId?: string): Promise<void> {
     if (connectionId) this.revoke(connectionId);
     else { this.pairing = undefined; for (const id of this.sessions.keys()) this.revoke(id); }
-  }
-  private async removeIdentity(): Promise<void> {
-    if (this.identity) { await fs.rm(this.identity, { recursive: true, force: true }); this.identity = undefined; }
+    if (this.options.identityDir && (!connectionId || connectionId === this.trusted?.id)) {
+      storeTrust(this.options.identityDir);
+      this.trusted = undefined;
+    }
   }
   async close(): Promise<void> {
     await this.starting?.catch(() => undefined);
-    this.pairing = undefined; await this.disconnect();
+    this.pairing = undefined; this.trusted = undefined;
+    for (const id of this.sessions.keys()) this.revoke(id);
     const server = this.server; this.server = undefined;
     if (server) { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
-    await this.removeIdentity();
+    this.identity = undefined;
   }
 }

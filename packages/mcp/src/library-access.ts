@@ -7,12 +7,14 @@ import { z } from 'zod';
 import { CaptureManifest } from '@chatscan/schema';
 import { CoreError, listProjects, loadManifest, refuseLinks, safeJoin } from './core.js';
 import { MAX_DOCUMENT_READ_BYTES, MAX_DOCUMENT_WRITE_BYTES, readDocumentFile, saveDocumentFile, validateOutputPath } from './document-files.js';
+import type { SharedCompanion } from './companion.js';
+import { showPairing } from './pairing-window.js';
 import { PhoneBroker } from './phone-broker.js';
 
 export interface Library { id: string; root: string; storage: 'local' | 'icloud' | 'phone'; connectionId?: string }
 interface Options {
   roots?: { id: string; root: string; storage: 'local' | 'icloud' }[];
-  broker?: PhoneBroker;
+  broker?: PhoneBroker | SharedCompanion;
   cacheRoot?: string;
 }
 const controls = (value: string): boolean => [...value].some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127);
@@ -27,7 +29,7 @@ const hash = (data: Uint8Array): string => createHash('sha256').update(data).dig
 
 export class LibraryAccess {
   private readonly getRoot: () => Promise<string>;
-  private readonly broker: PhoneBroker;
+  private readonly broker: PhoneBroker | SharedCompanion;
   private readonly cacheRoot: string;
   private readonly inventories = new Map<string, Set<string>>();
   private readonly briefs = new Map<string, Set<string>>();
@@ -37,8 +39,11 @@ export class LibraryAccess {
     this.broker = options.broker ?? new PhoneBroker();
     this.cacheRoot = options.cacheRoot ?? path.join(homedir(), '.chatscan', 'phone-workspaces');
   }
-  connect(host?: string): ReturnType<PhoneBroker['pair']> { return this.broker.pair({ host }); }
-  connections(): ReturnType<PhoneBroker['listConnections']> { return this.broker.listConnections(); }
+  async connect(host?: string) {
+    const offer = await this.broker.pair({ host });
+    return 'qrPng' in offer ? showPairing(offer) : offer;
+  }
+  async connections() { return this.broker.listConnections(); }
   hasBrief(library: Library, project: string, document: string): boolean | undefined {
     return library.storage === 'phone' ? this.briefs.get(library.id)?.has(`${project}/${document}`) ?? false : undefined;
   }
@@ -60,7 +65,7 @@ export class LibraryAccess {
     const local = await this.filesystemLibraries();
     return [
       ...await Promise.all(local.map(async library => ({ ...library, projects: (await listProjects(library.root)).length, state: 'available' }))),
-      ...this.connections().map(connection => ({ id: `phone:${connection.id}`, storage: 'phone', state: connection.state,
+      ...(await this.connections()).map(connection => ({ id: `phone:${connection.id}`, storage: 'phone', state: connection.state,
         deviceName: connection.deviceName, project: connection.project, connectionId: connection.id,
         note: 'Foreground phone connection. Requested files are copied to this computer; save results with save_document_file.' })),
     ];
@@ -80,7 +85,7 @@ export class LibraryAccess {
   async resolve(id?: string): Promise<Library> {
     if (id?.startsWith('phone:')) {
       const connectionId = id.slice(6);
-      if (!this.connections().some(connection => connection.id === connectionId && connection.state === 'online')) {
+      if (!(await this.connections()).some(connection => connection.id === connectionId && connection.state === 'online')) {
         throw new CoreError('connection-unavailable', 'Open ChatScan on the paired phone, or pair it again.');
       }
       const library: Library = { id, root: safeJoin(this.cacheRoot, segment.parse(connectionId)), storage: 'phone', connectionId };
@@ -99,7 +104,7 @@ export class LibraryAccess {
       return libraries.find(item => path.resolve(item.root) === path.resolve(root)) ?? { id: 'default', root, storage: 'local' };
     } catch (error) {
       if (!(error instanceof CoreError && error.code === 'root-missing')) throw error;
-      const phones = this.connections().filter(connection => connection.state === 'online');
+      const phones = (await this.connections()).filter(connection => connection.state === 'online');
       if (phones.length === 1) return this.resolve(`phone:${phones[0]!.id}`);
       throw new CoreError('root-missing', 'No default library. Use list_libraries or connect_phone to pair a phone.');
     }
@@ -124,7 +129,7 @@ export class LibraryAccess {
     return promise;
   }
   private async refreshNow(library: Library): Promise<void> {
-    const connection = this.connections().find(item => item.id === library.connectionId);
+    const connection = (await this.connections()).find(item => item.id === library.connectionId);
     if (!connection) throw new CoreError('connection-unavailable', 'Phone disconnected.');
     const raw = await this.request(connection.id, 'inventory');
     if (Buffer.byteLength(JSON.stringify(raw)) > 2 * 1024 * 1024) throw new CoreError('file-too-large', 'Phone inventory exceeds 2 MiB.');
@@ -226,6 +231,12 @@ export class LibraryAccess {
     const frozen = Buffer.from(data);
     const result = savedSchema.parse(await this.request(library.connectionId!, 'write', { project, document, path: file, base64: frozen.toString('base64'), expectedSha256: expectedSha256 ?? null }));
     if (result.path !== file || result.sha256 !== hash(frozen) || result.bytes !== frozen.length) throw new CoreError('manifest-invalid', 'Phone did not confirm the expected saved bytes.');
+    if (file === 'transcript.md') {
+      const saved = await this.readPhone(library, project, document, file).catch(() => {
+        throw new CoreError('connection-unavailable', 'The phone accepted the transcript but readback failed. Check the phone file before retrying.');
+      });
+      if (saved.sha256 !== result.sha256) throw new CoreError('file-conflict', 'The phone transcript changed during verification. Read it before retrying.');
+    }
     await this.metadata(library.root, safeJoin(library.root, project, document, ...file.split('/')), frozen);
     return result;
   }

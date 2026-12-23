@@ -1,13 +1,3 @@
-/**
- * Connect your AI (docs/design/capture-flow.md §19): the one screen
- * that explains agent mode. The app keeps documents on this phone and mirrors
- * finished ones into the synced folder; the user's own AI reads that
- * folder through the ChatScan plugin on their Mac. This screen controls
- * iCloud export and reports its status.
- *
- * The install commands live in the guide alone (docs/agent-mode.md): they
- * depend on how the plugin is published, and a copy in the app would go stale.
- */
 import { StatusBar } from 'expo-status-bar';
 import React from 'react';
 import { Alert, Linking, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
@@ -18,28 +8,13 @@ import { WifiConnectionCard } from '../components/WifiConnectionCard';
 import { listGroup } from '../components/ListRow';
 import { useCaptureStore } from '../lib/store';
 import type { ICloudSyncStatus } from '../lib/sync';
-import { colors, margin, round, space, text } from '../theme';
+import { colors, margin, space, text } from '../theme';
 import type { RootStackParamList } from '../App';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ConnectAi'>;
 
 const GUIDE_URL = 'https://github.com/Khilo65/chatscan/blob/main/docs/agent-mode.md';
 const PRIVACY_URL = 'https://github.com/Khilo65/chatscan/blob/main/docs/privacy.md';
-
-const STEPS = [
-  {
-    title: 'Finish a scan',
-    body: 'ChatScan saves it on this iPhone and, when sync is on, exports it to iCloud Drive.',
-  },
-  {
-    title: 'Add the ChatScan plugin',
-    body: 'Install the ChatScan plugin in your desktop AI client. Pair over Wi-Fi, or use the same Apple Account for optional iCloud Drive sync.',
-  },
-  {
-    title: 'Ask',
-    body: 'Ask Codex to transcribe your latest scan and save one transcript.md alongside it.',
-  },
-] as const;
 
 const SYNC_MESSAGES: Record<ICloudSyncStatus, string> = {
   syncing: 'Exporting finished scans…',
@@ -55,7 +30,7 @@ async function openGuide(): Promise<void> {
   await Linking.openURL(GUIDE_URL).catch(() => Alert.alert('Could not open the guide', GUIDE_URL));
 }
 
-export function ConnectAiScreen({ navigation }: Props): React.JSX.Element {
+export function ConnectAiScreen({ navigation, route }: Props): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const store = useCaptureStore();
 
@@ -75,10 +50,10 @@ export function ConnectAiScreen({ navigation }: Props): React.JSX.Element {
 
         <Text style={styles.title}>Connect your AI</Text>
         <Text style={styles.intro}>
-          Give your desktop agent access to your documents using Wi-Fi or optional iCloud Drive.
+          Use your computer on the same Wi-Fi network. No iCloud account required.
         </Text>
 
-        <WifiConnectionCard />
+        <WifiConnectionCard origin={route.params} returnToScan={goBack} />
 
         <View style={[listGroup, styles.privacy]}>
           <View style={styles.syncRow}>
@@ -93,7 +68,7 @@ export function ConnectAiScreen({ navigation }: Props): React.JSX.Element {
           <Text style={styles.privacyBody} accessibilityLiveRegion="polite">
             {store.syncToICloud
               ? SYNC_MESSAGES[store.iCloudSyncStatus]
-              : 'Finished scans stay on this iPhone. Turn on sync to send them to your iCloud Drive.'}
+              : 'Optional. Export finished scans to iCloud Drive for your Mac.'}
           </Text>
           {store.syncToICloud && (
             store.iCloudSyncStatus === 'failed'
@@ -102,20 +77,6 @@ export function ConnectAiScreen({ navigation }: Props): React.JSX.Element {
           ) && (
             <PillButton label="Retry sync" variant="secondary" onPress={store.retryICloudSync} />
           )}
-        </View>
-
-        <View style={styles.steps}>
-          {STEPS.map((step, i) => (
-            <View key={step.title} style={styles.step}>
-              <View style={[round.base, round.surface, styles.stepNumber]}>
-                <Text style={styles.stepNumberText}>{i + 1}</Text>
-              </View>
-              <View style={styles.stepText}>
-                <Text style={styles.stepTitle}>{step.title}</Text>
-                <Text style={styles.stepBody}>{step.body}</Text>
-              </View>
-            </View>
-          ))}
         </View>
 
         <View style={[listGroup, styles.privacy]}>
@@ -153,14 +114,6 @@ const styles = StyleSheet.create({
 
   title: { ...text.largeTitle, color: colors.ink },
   intro: { ...text.subhead, fontWeight: '400', color: colors.ink2, marginTop: space.xs },
-
-  steps: { marginTop: space.xl, gap: space.xl },
-  step: { flexDirection: 'row', gap: space.md },
-  stepNumber: { width: 28, height: 28 },
-  stepNumberText: { ...text.subhead, fontWeight: '600', color: colors.ink2 },
-  stepText: { flex: 1, gap: space.xs },
-  stepTitle: { ...text.headline, color: colors.ink },
-  stepBody: { ...text.subhead, fontWeight: '400', color: colors.ink2 },
 
   privacy: { marginTop: space.xl, gap: space.sm },
   syncRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md },

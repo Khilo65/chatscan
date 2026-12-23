@@ -1,6 +1,6 @@
 {
   "name": "@chatscan/mcp",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Read scans and safely save results in ChatScan document folders on your computer, optional iCloud Drive, or a phone paired over local Wi-Fi.",
   "license": "MIT",
   "author": {
@@ -47,6 +47,7 @@
     "typescript": "^5.7.2",
     "vitest": "^2.1.8",
     "zod": "^3.24.1",
-    "toqr": "0.1.1"
+    "toqr": "0.1.1",
+    "node-forge": "1.4.3"
   }
 }

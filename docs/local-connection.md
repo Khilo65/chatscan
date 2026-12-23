@@ -4,16 +4,16 @@ Implementation contract for the app and MCP companion. No hosted ChatScan servic
 
 ## User flow
 
-1. Ask the desktop companion to connect a phone. Its `connect_phone` tool starts a temporary local HTTPS broker and returns a QR image.
+1. Ask the desktop companion to connect a phone. Its `connect_phone` tool opens a temporary QR in a local browser window.
 2. In ChatScan > Connect your AI > Wi-Fi, scan the QR, select a project, review the computer address and approve sharing.
 3. While ChatScan is open, the agent can enumerate that project's finished documents, read selected files and save outputs beside each manifest. Scanning and Finish continue independently of networking.
-4. The phone can disconnect/revoke. Backgrounding pauses access; foregrounding may reconnect the existing in-memory session. If the desktop companion restarts or the session expires, generate a fresh QR. Pairing is not an always-running phone server.
+4. The phone can disconnect/revoke. Backgrounding pauses access; foregrounding can resume remembered access after a restart. A changed address or identity needs a fresh QR. Pairing is not an always-running phone server.
 
 New libraries default to local storage. Existing users retain their chosen iCloud setting. iCloud export is a separate explicit toggle.
 
 ## Transport
 
-The Mac listens only when `connect_phone` is explicitly called. It uses Node HTTPS and a local self-signed identity generated using the system OpenSSL implementation. The certificate/private key stay in a private app-owned directory with restrictive permissions. No custom cryptographic primitives or TLS bypasses.
+Local desktop agents under the same OS account share a companion. It listens on the selected LAN address for explicit pairing or remembered access. It uses Node HTTPS and a self-signed identity generated with Node crypto and node-forge. The certificate/private key stay in a private app-owned directory with restrictive permissions. No custom cryptographic primitives or TLS bypasses.
 
 QR URI: `chatscan://pair?endpoint=<encoded HTTPS base URL>&fingerprint=<64 lowercase SHA256 hex of certificate DER>&token=<32 random bytes base64url>`.
 
@@ -23,7 +23,8 @@ Pairing secrets are single-use and expire after five minutes. A successful pair 
 
 Routes (JSON, HTTP POST):
 
-- `/v1/pair`, pairing bearer: `{ protocol: 1, deviceName: string, project: { id: string, name: string }, libraryId: string }` -> `{ connectionId: string, sessionToken: string }`.
+- `/v1/pair`, pairing bearer: `{ protocol: 1, deviceName: string, project: { id: string, name: string }, libraryId: string, remember?: boolean }` -> `{ connectionId: string, sessionToken: string, trustToken?: string }`.
+- `/v1/resume`, remembered credential, same phone library and approved project. Issues a new session token. The desktop persists the credential digest and pinned identity in owner-only storage on Unix or with Windows user protection.
 - `/v1/poll`, session bearer, `{}` -> `{ command: Command | null }`; hold up to20seconds when idle. Exactly one poll in flight per phone. Retry with bounded backoff; capture never waits on it.
 - `/v1/result`, session bearer, `{ id: string, ok: true, data: object }` or `{ id: string, ok: false, error: { code: string, message: string } }` -> `{ accepted: true }`.
 - `/v1/disconnect`, session bearer, `{}` -> `{ disconnected: true }`; invalidates the session and pending commands.

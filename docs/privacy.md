@@ -8,19 +8,19 @@ ChatScan stores your photographed pages, project and document names, page order 
 
 ## Optional iCloud Drive export
 
-When Sync to Mac is on, ChatScan exports finished scans to your own iCloud Drive, under your Apple Account. New libraries keep sync off; existing libraries retain their saved setting. You can enable or disable it in Connect your AI. Turning it off stops new exports; copies already in iCloud Drive remain there. Apple's iCloud terms and privacy policy govern that service. Sync requires iCloud Drive, storage space and a working connection, and delivery can take time.
+When iCloud Drive sync is on, ChatScan exports finished scans to your own iCloud Drive, under your Apple Account. New libraries keep sync off; existing libraries retain their saved setting. You can enable or disable it in Connect your AI. Turning it off stops new exports; copies already in iCloud Drive remain there. Apple's iCloud terms and privacy policy govern that service. Sync requires iCloud Drive, storage space and a working connection, and delivery can take time.
 
 ## Optional local Wi-Fi connection
 
 You can pair the app with a desktop companion on the same Wi-Fi network without uploading scans to cloud storage. The phone shows the computer address and asks you to approve one project. While ChatScan is open, the paired computer can request files from that project's finished document folders and save requested result files beside them. Source images and app metadata are protected from remote replacement. The connection uses local HTTPS with a pinned computer certificate; pairing credentials expire and access can be disconnected.
 
-The computer keeps requested files and generated working files under `~/.chatscan/phone-workspaces/<connection>/`. Backgrounding the app pauses access. Disconnecting stops new access but does not erase copies or results already received by the computer or AI provider. Expired sessions or a restarted companion require a new pairing QR.
+The computer keeps requested files and generated working files under `~/.chatscan/phone-workspaces/<connection>/`. Backgrounding the app pauses access. Disconnecting stops new access but does not erase copies or results already received by the computer or AI provider. If you remember a computer, access may resume when the app and desktop client reopen. Compatible agents under that computer account share the approved project. Pairing information is stored on the devices. Forget the computer to stop future phone access.
 
 ## Sharing and AI
 
-ChatScan shares files through the system share sheet when you choose, through optional iCloud export, or with a project-approved Wi-Fi companion. The iPhone app does not send pages to an AI service or perform AI transcription. If you connect the optional Mac companion and ask your AI to read pages, your chosen AI provider receives those pages under your account and its terms. Review that provider's privacy settings before sharing sensitive documents.
+ChatScan shares files through the system share sheet when you choose, through optional iCloud export, or with a project-approved Wi-Fi companion. The iPhone app does not send pages to an AI service or perform AI transcription. If you connect the optional desktop companion and ask your AI to read pages, your chosen AI provider receives those pages under your account and its terms. Review that provider's privacy settings before sharing sensitive documents.
 
-The Mac companion can prepare alternate image views locally and save them with their source and processing records under the selected document's `processing/` folder. Original scans are preserved. If that folder is in iCloud Drive, generated views can also sync through your Apple Account. Your AI provider receives the source pages and views your agent chooses to read.
+The desktop companion can prepare alternate image views locally and save them with their source and processing records under the selected document's `processing/` folder. Original scans are preserved. If that folder is in iCloud Drive, generated views can also sync through your Apple Account. Your AI provider receives the source pages and views your agent chooses to read.
 
 ## Permissions and control
 

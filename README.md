@@ -18,7 +18,9 @@ required. What you do with the documents from there is up to you.
 inside projects, and each finished document becomes a folder under **Files →
 On My iPhone → ChatScan**.
 
-**Let your AI read.** Ask your desktop agent to connect your phone, then scan its QR in **Connect your AI → Wi-Fi** and approve a project. Keep ChatScan open while the agent works. Cloud storage is optional; you can instead enable **Sync to Mac** for iCloud Drive or use a copied folder. Ask the agent to read the pages in order and use `save_document_file` to save one `transcript.md` beside `manifest.json`, including returning it to the phone over Wi-Fi.
+**[Set up your coding agent](docs/setup.md).** Choose Codex, Claude Code or another local MCP client. To install directly in Claude Code with a compatible release and Node.js 22+, use `/plugin install chatscan --marketplace Khilo65/chatscan`.
+
+**Let your AI read.** Ask your desktop agent to connect your phone, then scan its QR in **Connect your AI → Wi-Fi** and approve a project. Keep ChatScan open while the agent works. Cloud storage is optional; you can instead enable **iCloud Drive sync** for iCloud Drive or use a copied folder. Ask the agent to read the pages in order and use `save_document_file` to save one `transcript.md` beside `manifest.json`, including returning it to the phone over Wi-Fi.
 
 New libraries keep cloud sync off. New captures retain their original bytes and detail; alternate views keep the same page identity. Recognition, cross-checking and decisions about intentional repeat photos belong to the agent.
 
