@@ -8,13 +8,13 @@ Open this guide on the computer running your agent. You can scan and finish docu
 
 Paste this into a local session of your coding agent. A link alone cannot install software.
 
-> Set up ChatScan for this local client. Check existing installations first and avoid duplicate servers. Use only the verified Khilo65/chatscan release for my OS and architecture. Explain changes and ask for any necessary approvals. Preserve custom settings. If a restart is required, tell me exactly how to resume. Check for connection_status, connect_phone, read_document_file and save_document_file. If I’m already connected, show the approved project. Otherwise start phone pairing and show the QR locally. Keep pairing credentials out of chat. Stop after checking connectivity, without reading my scans.
+> Set up ChatScan for this local client. Check existing installations first and avoid duplicate servers. Use only the verified Khilo65/chatscan marketplace or release compatible with my computer. Explain changes and ask for any necessary approvals. Preserve custom settings. If a restart is required, tell me exactly how to resume. Check for connection_status, connect_phone, read_document_file and save_document_file. If I’m already connected, show the approved project. Otherwise start phone pairing and show the QR locally. Keep pairing credentials out of chat. Stop after checking connectivity, without reading my scans.
 
 ### Installation notes for agents
 
 Use the native client on macOS, Windows or Linux with local tools enabled. Check the user's installed client and command help first. On Windows use a native session to avoid a separate virtual network. Confirm the marketplace source matches [Khilo65/chatscan](https://github.com/Khilo65/chatscan) before updating. If a personal or managed install already exists, update it through that source or ask before switching. Never bypass administrator restrictions.
 
-For a packaged release, verify its published checksum from a trusted release record before extracting to a stable, user-owned location. Match OS and CPU. Use the absolute path of the extracted marketplace instead of Khilo65/chatscan below. It includes Node. For a Git install, verify that the source contains the 0.4.0 or newer manifests and matching bundle, and check that Node.js 22+ is available to the client. If unavailable, explain what is missing. Do not run remote shell scripts. If no verified release is available, stop.
+The Git marketplace and portable 0.4.0 ZIP both require Node.js 22 or newer on the computer. Verify the ZIP checksum against the release record before extracting to a stable, user-owned location. Use the extracted marketplace's absolute path in place of Khilo65/chatscan below. Only a platform-specific package explicitly marked as including Node supplies its own runtime. For Git and portable installs, verify the 0.4.0 or newer manifests, matching bundle and Node.js availability in the client. If unavailable, explain what is missing. Do not run remote shell scripts. If no verified release is available, stop.
 
 ## Codex
 
@@ -40,7 +40,7 @@ For updates, use `claude plugin marketplace update chatscan` followed by `claude
 
 ## Other MCP clients
 
-Select a local stdio server. In a verified release folder set the executable to the absolute path of `packages/mcp/runtime/node` (`node.exe` on Windows). For a checked-out repository, use your installed Node.js 22+ executable. Supply one argument, the absolute path to `packages/mcp/bundle/chatscan-mcp.mjs`. Keep the surrounding package files. Reload the client and check its tool list. Web-only chats cannot start a local server.
+Select a local stdio server. For Git or the portable ZIP, use the absolute path of your installed Node.js 22+ executable. Only for a verified platform package containing Node, set the executable to the absolute path of `packages/mcp/runtime/node` (`node.exe` on Windows). Supply one argument, the absolute path to `packages/mcp/bundle/chatscan-mcp.mjs`. Keep the surrounding package files. Reload the client and check its tool list. Web-only chats cannot start a local server.
 
 ## Pair once
 
